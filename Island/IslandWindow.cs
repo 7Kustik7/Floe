@@ -1,0 +1,899 @@
+using MyNotch.Core;
+using MyNotch.Render;
+using SkiaSharp;
+
+namespace MyNotch.Island;
+
+public enum IState { Idle, Hover, Peek, Expanded }
+
+public interface IModule
+{
+    string Id { get; }
+    string Glyph { get; }
+    string Name { get; }
+    bool Animating { get; }          // модулю нужны плавные кадры
+    bool Ticking { get; }            // модулю нужны редкие кадры (прогресс трека, часы)
+    void Draw(SKCanvas c, UiState ui, SKRect area, float dt);
+    void Shown();
+    void Hidden();
+    bool Key(int vk);
+    void Char(char ch);
+    bool Wheel(int delta);
+    void Blur();                     // снять фокус с полей ввода
+}
+
+/// <summary>
+/// Островок. Окно-слой постоянного размера; видна только фигура, всё остальное прозрачно и пропускает клики.
+/// Форма, размер и скругления анимируются пружиной; содержимое появляется каскадом.
+/// </summary>
+public sealed class IslandWindow : LayeredWindow, IFrame
+{
+    public const float ExpW = 600, ExpH = 340, PeekW = 390, PeekH = 56, Margin = 30, MaxTop = 22;
+    static float Wc => ExpW * 1.1f + 2 * Margin;
+    static float EW => ExpW * Store.S.ExpandedWidthPct / 100f;   // ширина открытого островка
+    static float Hc => 400 + MaxTop + Margin;
+    static float EH => Store.S.ExpandedHeight;           // высота открытого островка (меняется только снизу)
+
+    readonly Spring sw = new(190), sh = new(32), sr = new(16);
+    float shapeT, shapeA = 1, contentA, peekA, collA = 1, tabA = 1, tabDir = 1, hoverA;
+    public IState State { get; private set; } = IState.Idle;
+    readonly UiState ui = new();
+    readonly List<IModule> modules = new();
+    IModule current;
+    public Monitors.Info Monitor { get; private set; }
+
+    long hoverSince, leaveSince, peekUntil, pinUntil, lastSlow, lastMonitorCheck, lastTop, lastGrab, shownAt;
+    bool dirty = true, sleeping, hidden, dragging, pressDrag;
+    string pressZone;
+    float pressX, pressY;
+    double t0;
+    readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+
+    // peek
+    string peekGlyph = "", peekTitle = "", peekSub = "";
+    SKColor peekColor = SKColors.White;
+    float peekBar = -1;
+    SKBitmap peekCover;
+
+    // настоящее размытие
+    SKBitmap blurred;
+    bool captureExcluded;
+
+    readonly DropTarget drop = new();
+
+    public IslandWindow() : base("Floe Island")
+    {
+        drop.Hover = on =>
+        {
+            dragging = on;
+            if (on && Store.S.DragOpens) { Expand(); Select("shelf"); }
+            Shelf?.SetDragOver(on);
+            Kick();
+        };
+        drop.Dropped = files => { Shelf?.Add(files); Kick(); };
+        W32.RegisterDragDrop(Hwnd, drop);
+        Place();
+        sw.Snap(TargetSize().w); sh.Snap(TargetSize().h); sr.Snap(Radius(sh.X));
+        shapeT = Store.S.Pill ? 1 : 0;
+        Frames.Add(this);
+    }
+
+    long Now => clock.ElapsedMilliseconds;
+    public void Kick() { dirty = true; Frames.Kick(); }
+
+    // ===================== Модули =====================
+
+    public void SetModules(IEnumerable<IModule> list)
+    {
+        current?.Hidden();
+        modules.Clear();
+        modules.AddRange(list);
+        current = null;
+        var first = Store.S.TabOrder.FirstOrDefault(Enabled);
+        if (first != null) Select(first);
+    }
+
+    public T Get<T>(string id) where T : class => modules.FirstOrDefault(m => m.Id == id) as T;
+    public ShelfModule Shelf => Get<ShelfModule>("shelf");
+    public WidgetsModule Widgets => Get<WidgetsModule>("widgets");
+    public ClipboardModule Clip => Get<ClipboardModule>("clipboard");
+
+    static bool Enabled(string id) => !Store.S.TabsOff.Contains(id);
+
+    List<IModule> Tabs => Store.S.TabOrder.Where(Enabled).Select(id => modules.FirstOrDefault(m => m.Id == id)).Where(m => m != null).ToList();
+
+    public void Select(string id)
+    {
+        var m = modules.FirstOrDefault(x => x.Id == id);
+        if (m == null || !Enabled(id) || m == current) return;
+        var tabs = Tabs;
+        int oldI = current == null ? 0 : tabs.IndexOf(current), newI = tabs.IndexOf(m);
+        tabDir = newI >= oldI ? 1 : -1;
+        current?.Hidden();
+        current = m;
+        tabA = 0;
+        if (State == IState.Expanded) m.Shown();
+        Kick();
+    }
+
+    // ===================== Монитор и размеры =====================
+
+    void Place()
+    {
+        Monitor = Monitors.Pick(Store.S.Monitor);
+        Power.IslandMonitor = Monitor.Handle;
+        Scale = Monitors.DpiOf(Monitor.Handle) / 96f * Store.S.IslandScalePct / 100f;   // общий размер островка из настроек
+        int w = (int)Math.Ceiling(Wc * Scale), h = (int)Math.Ceiling(Hc * Scale);
+        int mw = Monitor.Bounds.Right - Monitor.Bounds.Left;
+        SetBounds(Monitor.Bounds.Left + (mw - w) / 2, Monitor.Bounds.Top, w, h);
+        Kick();
+    }
+
+    protected override void OnDisplayChanged() => Place();
+
+    float Top => (float)Store.S.TopOffset * shapeT + hideY;
+
+    // ----- уезжание вверх -----
+    float hideY;                 // 0 — на месте, отрицательное — уехал за край
+    bool coveredTop, hideMode;
+    long lastCover, edgeSince, revealUntil;
+
+    static readonly HashSet<string> ShellClasses = new() { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "FloeLayer4" };
+
+    // активное окно на нашем мониторе касается верхнего края под островком (развёрнутый Chrome и т.п.)
+    readonly Dictionary<uint, string> procNames = new();
+
+    bool TopCovered(bool chromeOnly)
+    {
+        IntPtr f = Native.GetForegroundWindow();
+        if (f == IntPtr.Zero || f == Hwnd) return false;
+        if (ShellClasses.Contains(Native.ClassOf(f))) return false;
+        if (chromeOnly)
+        {
+            Native.GetWindowThreadProcessId(f, out uint pid);
+            if (!procNames.TryGetValue(pid, out var name))
+            {
+                try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); name = p.ProcessName; } catch { name = ""; }
+                if (procNames.Count > 200) procNames.Clear();
+                procNames[pid] = name;
+            }
+            if (!string.Equals(name, "chrome", StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        if (!Native.GetWindowRect(f, out RECT r)) return false;
+        var b = Monitor.Bounds; int mid = X + W / 2;
+        return r.Top <= b.Top + 10 && r.Left < mid && r.Right > mid && r.Bottom > b.Top + 120;
+    }
+
+    float ActivityExtra()
+    {
+        var a = Activity();
+        float extra = a switch { "call" => 112, "timer" => 112, "agent" => 150, "music" => 96, _ => 0 };
+        if (a == "music" && Store.S.CollapsedText > 0) extra += 180;
+        if (AppHost.MicMuted) extra = extra == 0 ? 52 : extra + 22;
+        return extra;
+    }
+
+    bool IdleVisible => Store.S.IdleWidthPercent > 0 || Activity() != "none" || AppHost.MicMuted;
+
+    (float w, float h) TargetSize()
+    {
+        var s = Store.S;
+        switch (State)
+        {
+            case IState.Expanded: return (EW, EH);
+            case IState.Peek: return (PeekW, PeekH);
+            default:
+                float baseW = (float)s.RestW * Math.Max(s.IdleWidthPercent, 30) / 100f;
+                if (s.IdleWidthPercent == 0 && Activity() == "none" && !AppHost.MicMuted) baseW = (float)s.RestW * 0.5f;
+                float w = baseW + ActivityExtra(), h = (float)s.RestH;
+                if (State == IState.Hover && s.HoverGrow) { w += 18; h += 4; }
+                return (w, h);
+        }
+    }
+
+    float Radius(float h) => Store.S.Pill
+        ? (State == IState.Expanded ? 30 : Math.Min(h / 2, 30))
+        : (State == IState.Expanded ? 26 : State == IState.Peek ? 22 : h * 0.42f);
+
+    SKRect ShapeRect => new(Wc / 2 - sw.X / 2, Top, Wc / 2 + sw.X / 2, Top + sh.X);
+
+    /// <summary>Фигура: вырез с «ушками» (как чёлка MacBook) или капсула; между ними — плавный морфинг.</summary>
+    SKPath ShapePath()
+    {
+        float w = sw.X, h = sh.X, x = Wc / 2 - w / 2, y = Top;
+        float fl = 8 * (1 - shapeT), br = sr.X, tr = br * shapeT;
+        var p = new SKPath();
+        if (fl >= tr && fl > 0.5f)
+        {
+            br = Math.Max(1, Math.Min(br, Math.Min(h - fl - 0.5f, w / 2)));
+            p.MoveTo(x + w + fl, y);
+            p.LineTo(x - fl, y);
+            p.ArcTo(new SKRect(x - 2 * fl, y, x, y + 2 * fl), 270, 90, false);
+            p.LineTo(x, y + h - br);
+            p.ArcTo(new SKRect(x, y + h - 2 * br, x + 2 * br, y + h), 180, -90, false);
+            p.LineTo(x + w - br, y + h);
+            p.ArcTo(new SKRect(x + w - 2 * br, y + h - 2 * br, x + w, y + h), 90, -90, false);
+            p.LineTo(x + w, y + fl);
+            p.ArcTo(new SKRect(x + w, y, x + w + 2 * fl, y + 2 * fl), 180, 90, false);
+            p.Close();
+        }
+        else
+        {
+            tr = Math.Max(0.5f, Math.Min(tr, Math.Min(h / 2, w / 2)));
+            br = Math.Max(0.5f, Math.Min(br, Math.Min(h / 2, w / 2)));
+            var rr = new SKRoundRect();
+            rr.SetRectRadii(new SKRect(x, y, x + w, y + h), new[] { new SKPoint(tr, tr), new SKPoint(tr, tr), new SKPoint(br, br), new SKPoint(br, br) });
+            p.AddRoundRect(rr);
+        }
+        return p;
+    }
+
+    // ===================== Состояния =====================
+
+    public void Expand(bool pin = false)
+    {
+        if (sleeping || hidden) return;
+        if (pin) pinUntil = Now + 2500;
+        if (State == IState.Expanded) return;
+        SetState(IState.Expanded);
+    }
+
+    public void Collapse()
+    {
+        if (State == IState.Expanded) { current?.Blur(); AllowKeyboard(false); current?.Hidden(); }
+        SetState(MouseInside && Store.S.HoverGrow ? IState.Hover : IState.Idle);
+    }
+
+    /// <summary>Режим скриншота: островок остаётся открытым, пока режим не выключат той же клавишей.</summary>
+    public bool Locked { get; private set; }
+    public void ToggleLock()
+    {
+        Locked = !Locked;
+        if (Locked) Expand(true);
+        else Collapse();
+        Kick();
+    }
+
+    public void Toggle()
+    {
+        Locked = false;
+        if (State == IState.Expanded) { pinUntil = 0; SetState(IState.Idle); current?.Hidden(); AllowKeyboard(false); }
+        else Expand(true);
+    }
+
+    void SetState(IState s)
+    {
+        if (s == State) return;
+        var old = State;
+        State = s;
+        if (s == IState.Expanded)
+        {
+            shownAt = Now;
+            current?.Shown();
+            AppHost.Stats.Update();
+            Power.SetIdle(false);
+            lastGrab = 0;
+        }
+        if (old == IState.Expanded && s != IState.Expanded) { current?.Blur(); AllowKeyboard(false); current?.Hidden(); }
+        if (s == IState.Idle) Power.SetIdle(true); else Power.SetIdle(false);
+        Kick();
+    }
+
+    public void ShowPeek(string glyph, string title, string sub, SKColor color, float bar = -1, SKBitmap cover = null, int ms = 2400)
+    {
+        if (sleeping || hidden || State == IState.Expanded) return;
+        peekGlyph = glyph; peekTitle = title ?? ""; peekSub = sub ?? ""; peekColor = color; peekBar = bar; peekCover = cover;
+        peekUntil = Now + ms;
+        SetState(IState.Peek);
+        Kick();
+    }
+
+    public void SetSleeping(bool s)
+    {
+        sleeping = s;
+        if (s)
+        {
+            if (State != IState.Idle) { current?.Hidden(); State = IState.Idle; }
+            Hide();
+            backing?.Hide(); rgnKey = null;
+        }
+        else if (!hidden) { Place(); Kick(); }
+    }
+
+    public void ToggleHidden()
+    {
+        hidden = !hidden;
+        if (hidden) { if (State == IState.Expanded) Collapse(); Hide(); backing?.Hide(); rgnKey = null; }
+        else if (!sleeping) Kick();
+    }
+
+    public bool IsHiddenByUser => hidden;
+
+    // ===================== Мышь и клавиатура =====================
+
+
+    protected override void OnMouseEnter() { leaveSince = 0; Kick(); }
+
+    protected override void OnMouseMove(float x, float y)
+    {
+        leaveSince = 0;
+        if ((State == IState.Idle || State == IState.Peek) && ShapeRect.Contains(x, y))
+        {
+            if (hoverSince == 0) hoverSince = Now;
+            if (State == IState.Idle && Store.S.HoverGrow) SetState(IState.Hover);
+        }
+        if (pressDrag)
+        {
+            var z = ui.Zones.FirstOrDefault(q => q.Id == pressZone);
+            z?.Drag?.Invoke(x, y);
+            Kick();
+            return;
+        }
+        if (pressZone != null && current is ShelfModule shelf && Math.Abs(x - pressX) + Math.Abs(y - pressY) > 8)
+        {
+            string id = pressZone; pressZone = null; ui.PressId = null;
+            if (shelf.TryDragOut(id)) { Kick(); return; }
+        }
+        if (ui.UpdateHover(x, y)) Kick();
+        var hz = ui.Hit(x, y);
+        CursorKind = hz?.Cursor ?? 0;
+    }
+
+    protected override void OnMouseLeave()
+    {
+        if (leaveSince == 0) leaveSince = Now;
+        ui.HoverId = null;
+        Kick();
+    }
+
+    protected override void OnMouseDown(float x, float y)
+    {
+        if (State != IState.Expanded)
+        {
+            if (!ShapeRect.Contains(x, y)) return;
+            if (State == IState.Peek || State == IState.Hover || State == IState.Idle) Expand();
+            return;
+        }
+        var z = ui.Hit(x, y);
+        if (z == null) return;
+        pressZone = z.Id; pressX = x; pressY = y;
+        ui.PressId = z.Id;
+        if (z.Drag != null) { pressDrag = true; Capture(true); z.Drag(x, y); }
+        Kick();
+    }
+
+    protected override void OnMouseUp(float x, float y)
+    {
+        if (pressDrag) { pressDrag = false; Capture(false); }
+        var z = ui.Hit(x, y);
+        string pz = pressZone;
+        pressZone = null; ui.PressId = null;
+        if (z != null && z.Id == pz && z.Click != null)
+        {
+            // клик мимо поля ввода снимает с него фокус
+            if (z.Cursor != 2) current?.Blur();
+            try { z.Click(); } catch (Exception ex) { Log.Write(ex); }
+        }
+        else if (z == null) current?.Blur();
+        Kick();
+    }
+
+    protected override void OnCaptureLost() { pressDrag = false; }
+
+    protected override void OnRightClick(float x, float y)
+    {
+        var z = ui.Hit(x, y);
+        z?.Right?.Invoke();
+        Kick();
+    }
+
+    protected override void OnWheel(int delta)
+    {
+        if (State == IState.Expanded)
+        {
+            if (!Native.GetCursorPos(out POINT p)) return;
+            var z = ui.Hit((p.X - X) / Scale, (p.Y - Y) / Scale);
+            if (z?.Wheel != null) z.Wheel(delta);
+            else current?.Wheel(delta);
+        }
+        else
+        {
+            // колёсико над свёрнутым островком — громкость
+            var a = AppHost.Audio;
+            a.Refresh(false);
+            a.Volume = a.Volume + (delta > 0 ? 0.02f : -0.02f);
+            ShowPeek(a.Muted ? "" : "", "Громкость " + (int)Math.Round(a.Volume * 100) + "%", null, Themes.Current.Text, a.Volume);
+        }
+        Kick();
+    }
+
+    protected override bool OnKey(int vk)
+    {
+        if (State == IState.Expanded && current != null && current.Key(vk)) { Kick(); return true; }
+        if (vk == 0x1B && State == IState.Expanded) { pinUntil = 0; Collapse(); return true; }
+        return false;
+    }
+
+    protected override void OnChar(char ch)
+    {
+        if (State == IState.Expanded) { current?.Char(ch); Kick(); }
+    }
+
+    protected override void OnFocusLost()
+    {
+        current?.Blur();
+        AllowKeyboard(false);
+        Kick();
+    }
+
+    /// <summary>Поле ввода получило фокус: окну нужна клавиатура.</summary>
+    public void RequestKeyboard() => AllowKeyboard(true);
+
+    // ===================== Кадр =====================
+
+    public int Frame(float dt)
+    {
+        long now = Now;
+        if (sleeping || hidden) return 0;
+
+        if (now - lastSlow > 1000)
+        {
+            lastSlow = now;
+            if (State == IState.Expanded) { AppHost.Stats.Update(); dirty = true; }
+            if (Store.S.Monitor == -2 && State == IState.Idle && now - lastMonitorCheck > 1500)
+            {
+                lastMonitorCheck = now;
+                var m = Monitors.Pick(-2);
+                if (m.Handle != Monitor?.Handle) Place();
+            }
+        }
+        if (now - lastTop > 5000) { lastTop = now; Topmost(); rgnKey = null; dirty = true; }
+
+        // --- курсор ---
+        bool haveCursor = Native.GetCursorPos(out POINT cp);
+        float cx = haveCursor ? (cp.X - X) / Scale : -1, cy = haveCursor ? (cp.Y - Y) / Scale : -1;
+        var shape = ShapeRect;
+        bool overShape = haveCursor && shape.Contains(cx, cy);
+
+        // скрытый в покое островок: показываемся, когда курсор у центра верхнего края
+        bool hot = false;
+        if (Store.S.IdleWidthPercent == 0 && haveCursor && (State == IState.Idle || State == IState.Hover))
+        {
+            hot = cy >= -2 && cy < Top + Store.S.RestH + 6 && Math.Abs(cx - Wc / 2) < Store.S.RestW / 2 + 30;
+            if (hot && State == IState.Idle) { if (hoverSince == 0) hoverSince = now; SetState(IState.Hover); }
+        }
+
+        // уезжание вверх: прячемся, пока активное окно у верхнего края; выезжаем, если упереть курсор в край
+        int mode = Store.S.AutoHideUp;
+        if ((mode == 1 || mode == 2) && now - lastCover > 250) { lastCover = now; coveredTop = TopCovered(mode == 1); }
+        hideMode = mode == 3 || ((mode == 1 || mode == 2) && coveredTop);
+        bool wantHide = false;
+        if (hideMode && (State == IState.Idle || State == IState.Hover) && !dragging)
+        {
+            bool edge = haveCursor && cp.Y <= Monitor.Bounds.Top + 1 && Math.Abs(cx - Wc / 2) < Store.S.RestW / 2 + 40;
+            if (edge) { if (edgeSince == 0) edgeSince = now; if (now - edgeSince >= Store.S.RevealDelay) revealUntil = now + 700; }
+            else edgeSince = 0;
+            // пока курсор рядом с выехавшим островком — не прячемся
+            bool nearShown = haveCursor && hideY > -4 && cy < (float)Store.S.TopOffset * shapeT + sh.X + 24 && Math.Abs(cx - Wc / 2) < sw.X / 2 + 30;
+            if (nearShown && now < revealUntil + 50) revealUntil = now + 700;
+            wantHide = now >= revealUntil;
+            if (wantHide) { hot = false; if (State == IState.Hover && !overShape) { hoverSince = 0; SetState(IState.Idle); } }
+        }
+        else edgeSince = 0;
+        float hideTarget = wantHide ? -((float)Store.S.TopOffset * shapeT + sh.X + 16) : 0;
+        float oldHide = hideY;
+        hideY = Ease.To(hideY, hideTarget, 16f / Ease.Speed, dt);
+        if (Math.Abs(hideY - hideTarget) < 0.3f) hideY = hideTarget;
+        bool sliding = oldHide != hideY;
+        if (wantHide) overShape = false;
+
+        // сквозь всё, что вне видимой формы (тень, свечение, пустые края окна), мышь и перетаскивание проходят
+        // в окна под островком — иначе он раскрывается, когда курсор просто рядом
+        var hitR = shape; hitR.Inflate(State == IState.Expanded ? 8 : 2, State == IState.Expanded ? 8 : 2);
+        bool overHit = haveCursor && !wantHide && hitR.Contains(cx, cy);
+        SetClickThrough(!overHit && !pressDrag && !dragging);
+
+        // наведение → раскрытие после задержки
+        bool still = overShape || hot;
+        if (overShape && hoverSince == 0 && State == IState.Idle && !dragging)
+        {
+            hoverSince = now;
+            if (State == IState.Idle && Store.S.HoverGrow) SetState(IState.Hover);
+        }
+        if (State == IState.Hover && !still) { hoverSince = 0; SetState(IState.Idle); }
+        if ((State == IState.Idle || State == IState.Hover || State == IState.Peek) && hoverSince > 0)
+        {
+            if (!still) hoverSince = 0;
+            else if (now - hoverSince >= Store.S.HoverDelay) { hoverSince = 0; Expand(); }
+        }
+
+        // уход курсора → сворачивание (с допуском по краям)
+        if (State == IState.Expanded)
+        {
+            var exp = new SKRect(Wc / 2 - EW / 2 - 16, -4, Wc / 2 + EW / 2 + 16, Top + EH + 18);
+            bool near = haveCursor && exp.Contains(cx, cy);
+            bool hold = Locked || dragging || pressDrag || now < pinUntil || (KeyboardActive && near);
+            if (near || hold) leaveSince = 0;
+            else
+            {
+                if (leaveSince == 0) leaveSince = now;
+                if (now - leaveSince > (KeyboardActive ? 1200 : 320)) { leaveSince = 0; Collapse(); }
+            }
+        }
+        if (State == IState.Peek && now > peekUntil && !overShape) SetState(IState.Idle);
+
+        // --- анимации ---
+        var (tw, th) = TargetSize();
+        sw.Target = tw; sh.Target = th; sr.Target = Radius(th);
+        float sp = Ease.Speed;
+        bool moving = sw.Step(dt, sp) | sh.Step(dt, sp) | sr.Step(dt, sp);
+        float prog = Ease.Clamp01((sh.X - (float)Store.S.RestH) / (EH - (float)Store.S.RestH));
+
+        float o1 = contentA, o2 = peekA, o3 = collA, o4 = shapeT, o5 = tabA, o6 = shapeA;
+        bool expanded = State == IState.Expanded;
+        contentA = Ease.To(contentA, expanded && prog > 0.45f ? 1 : 0, expanded ? 12f / sp : 30f, dt);
+        peekA = Ease.To(peekA, State == IState.Peek && sw.X > PeekW * 0.72f ? 1 : 0, State == IState.Peek ? 14f / sp : 30f, dt);
+        collA = Ease.To(collA, (State == IState.Idle || State == IState.Hover) && prog < 0.2f && sh.X < Store.S.RestH + 14 ? 1 : 0, 12f / sp, dt);
+        shapeT = Ease.To(shapeT, Store.S.Pill ? 1 : 0, 9f / sp, dt);
+        tabA = Ease.To(tabA, 1, 12f / sp, dt);
+        shapeA = Ease.To(shapeA, State != IState.Idle || IdleVisible ? 1 : 0, 10f, dt);
+        bool fading = sliding || o1 != contentA || o2 != peekA || o3 != collA || o4 != shapeT || o5 != tabA || o6 != shapeA;
+
+        if (Store.S.CollapsedText > 0 && collA > 0.01f && Activity() == "music")
+        {
+            var m = AppHost.Media;
+            if (Store.S.CollapsedText == 2 && Store.S.Lyrics && m.Title.Length > 0 && lastLyricsSong != m.Artist + "|" + m.Title)
+            {
+                lastLyricsSong = m.Artist + "|" + m.Title;
+                _ = AppHost.Lyrics.LoadAsync(m.Artist, m.Title, m.Duration);
+            }
+            string ct = CollapsedMusicText();
+            if (ct != lastCText) { lastCText = ct; ui.SetAnim("ctext", 0); dirty = true; }
+        }
+        bool eq = AppHost.Media.Playing && Store.S.EqAnimation && collA > 0.01f && Activity() == "music";
+        if (Store.S.IdleClock && collA > 0.01f && Activity() == "none")
+        {
+            string clk = DateTime.Now.ToString("HH:mm");
+            if (clk != lastClock) { lastClock = clk; dirty = true; }
+        }
+        bool liveText = collA > 0.01f && (Activity() is "call" or "timer" or "agent");
+        bool moduleAnim = expanded && contentA > 0 && current != null && (current.Animating || now - shownAt < 700);
+        bool moduleTick = expanded && current != null && current.Ticking;
+
+        // настоящее размытие: обновляем снимок фона
+        if (captureExcluded) { ExcludeFromCapture(false); captureExcluded = false; blurred?.Dispose(); blurred = null; }
+        bool wantBlur = Themes.Current.Glass && Store.S.GlassBlur;
+        if (wantBlur != blurOn)
+        {
+            blurOn = wantBlur;
+            GlassBlur.SetAccent(Hwnd, false);              // на самом островке размытия быть не должно
+            Native.SetWindowRgn(Hwnd, IntPtr.Zero, true);
+            rgnKey = null;
+            if (wantBlur) backing ??= new GlassBlur.Backing();
+            else backing?.Hide();
+            dirty = true;
+        }
+
+        bool need = dirty || moving || fading || ui.Busy || moduleAnim || eq || ui.Blink || liveText || moduleTick;
+        if (need)
+        {
+            dirty = false;
+            bool partial = !moving && !fading && !ui.Busy && !moduleAnim && State != IState.Expanded && (eq || liveText);
+            Render(dt, partial);
+        }
+
+        if (moving || fading || ui.Busy || moduleAnim) return 2;
+        if (eq || ui.Blink || liveText || moduleTick || expanded || State == IState.Hover || State == IState.Peek) return 1;
+        if (Store.S.IdleWidthPercent == 0 && haveCursor && cy < 80 && cy > -40) return 1;
+        // курсор неподалёку — проверяем чаще, чтобы островок откликался сразу, когда на него наведут
+        if (haveCursor && cy < shape.Bottom + 120 && cy > -40 && Math.Abs(cx - shape.MidX) < shape.Width / 2 + 120) return 1;
+        if (hideMode && haveCursor && cy < 40 && cy > -40) return 1;
+        if (Store.S.CollapsedText == 2 && Activity() == "music" && collA > 0.01f) return 1;   // строки песни сменяются вовремя
+        if (ui.Anim("ctext", 1, 8f) < 0.999f) return 2;   // чаще проверяем курсор у края
+        return 0;
+    }
+
+    void Grab()
+    {
+        var old = blurred;
+        try
+        {
+            using var shot = ScreenGrab.Grab(X, Y, W, H);
+            if (shot == null) return;
+            // размываем в четверть размера — быстро и очень мягко
+            int qw = Math.Max(1, W / 4), qh = Math.Max(1, H / 4);
+            var small = new SKBitmap(new SKImageInfo(qw, qh, SKColorType.Bgra8888, SKAlphaType.Premul));
+            using (var cv = new SKCanvas(small))
+            using (var p = new SKPaint { FilterQuality = SKFilterQuality.Medium, ImageFilter = SKImageFilter.CreateBlur(Store.S.BlurStrength / 4f, Store.S.BlurStrength / 4f) })
+            {
+                cv.Clear(SKColors.Black);
+                cv.DrawBitmap(shot, new SKRect(0, 0, qw, qh), p);
+            }
+            blurred = small;
+            old?.Dispose();
+        }
+        catch (Exception ex) { Log.Write(ex); }
+    }
+
+    // ===================== Активности в свёрнутом виде =====================
+
+    public string Activity()
+    {
+        if (AppHost.Calls.Active) return "call";
+        var w = Widgets;
+        if (w != null && w.TimerRunning) return "timer";
+        if (Store.S.AgentInIsland && AppHost.Agents != null && AppHost.Agents.AnyWorking) return "agent";
+        if (AppHost.Media.Playing) return "music";
+        return "none";
+    }
+
+    // ===================== Рисование =====================
+
+    void Render(float dt, bool partial)
+    {
+        var tok = Themes.Current;
+        var shape = ShapeRect;
+        SKRect? clip = partial ? new SKRect(shape.Left - 12, 0, shape.Right + 12, shape.Bottom + 12) : null;
+        var c = BeginDraw(clip);
+        ui.BeginFrame(dt);
+        Gfx.Alpha = shapeA;
+        if (shapeA > 0.003f && sw.X > 2 && sh.X > 2)
+        {
+            using var path = ShapePath();
+            if (blurOn) UpdateRegion(path);
+            // у стекла тень и свечение только снаружи — иначе они просвечивают сквозь него и «пачкают»
+            if (tok.Glass) { c.Save(); c.ClipPath(path, SKClipOperation.Difference, true); }
+            if (shapeT > 0.02f) { Gfx.Alpha = shapeA * shapeT; Gfx.Shadow(c, path, tok.Shadow, tok.ShadowSigma, 4); Gfx.Alpha = shapeA; }
+            if (tok.GlowSigma > 0 && State != IState.Idle) Gfx.Shadow(c, path, tok.Glow, tok.GlowSigma, 0);
+            if (tok.Glass) c.Restore();
+
+            if (tok.Glass && blurred != null)
+            {
+                c.Save();
+                c.ClipPath(path, SKClipOperation.Intersect, true);
+                using var p = new SKPaint { FilterQuality = SKFilterQuality.Medium, Color = SKColors.White.WithAlpha((byte)(255 * shapeA)) };
+                c.DrawBitmap(blurred, new SKRect(0, 0, W / Scale, H / Scale), p);
+                c.Restore();
+            }
+            Gfx.Path(c, path, tok.Bg);
+            if (tok.Glass) GlassBlur.DrawLiquid(c, path, shape, shapeA * Math.Max(shapeT, 0.6f));
+            else if (tok.Highlight && shapeT > 0.5f)
+            {
+                var hi = tok.AlbumGlow ? Themes.Album.WithAlpha(70) : new SKColor(255, 255, 255, 60);
+                Gfx.Gradient(c, path, shape, hi, 0.5f);
+            }
+            if (shapeT > 0.02f && tok.Border.Alpha > 0 && !tok.Glass)
+            {
+                using var sp = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1, Color = Gfx.A(tok.Border, shapeT) };
+                c.DrawPath(path, sp);
+            }
+
+            c.Save();
+            c.ClipPath(path, SKClipOperation.Intersect, true);
+            float baseA = shapeA;
+            if (collA > 0.01f) { Gfx.Alpha = baseA * collA; DrawCollapsed(c, shape); }
+            if (peekA > 0.01f) { Gfx.Alpha = baseA * peekA; DrawPeek(c, shape); }
+            if (contentA > 0.01f) { Gfx.Alpha = baseA * contentA; DrawExpanded(c, dt); }
+            c.Restore();
+        }
+        else if (blurOn) UpdateRegion(null);
+        Gfx.Alpha = 1;
+        EndDraw();
+    }
+
+    // ----- размытие стекла: Windows размывает фон под окном, а форма окна ограничивает его островком -----
+    bool blurOn;
+    string rgnKey;
+    GlassBlur.Backing backing;
+
+    void UpdateRegion(SKPath path)
+    {
+        if (backing == null) return;
+        if (path == null || sleeping || hidden) { backing.Hide(); rgnKey = null; return; }
+        var r = ShapeRect;
+        float sc = Scale;
+        bool notch = !Store.S.Pill && Top < 1;
+        float rad = Math.Min(sr.X, Math.Min(r.Width, r.Height) / 2);
+        string key = $"{r.Left:0.0}|{r.Top:0.0}|{r.Width:0.0}|{r.Height:0.0}|{rad:0.0}|{sc}|{X}|{Y}|{notch}";
+        if (key == rgnKey) return;
+        rgnKey = key;
+        backing.Show(Hwnd, X + (int)Math.Round(r.Left * sc), Y + (int)Math.Round(r.Top * sc),
+            (int)Math.Round(r.Width * sc), (int)Math.Round(r.Height * sc), rad * sc, notch ? rad * sc : 0);
+    }
+
+    void DrawCollapsed(SKCanvas c, SKRect s)
+    {
+        var tok = Themes.Current;
+        string act = Activity();
+        float h = s.Height, pad = Math.Max(10, h * 0.32f);
+        var left = new SKRect(s.Left + pad, s.Top, s.Left + pad + h * 0.7f, s.Bottom);
+        float rightEdge = s.Right - pad;
+        double sec = clock.Elapsed.TotalSeconds;
+
+        if (AppHost.MicMuted)
+        {
+            Gfx.Icon(c, "", new SKRect(rightEdge - 18, s.Top, rightEdge, s.Bottom), 13, new SKColor(255, 69, 58));
+            rightEdge -= 24;
+        }
+        // волна голоса сверху во время звонка
+        if (act == "call" && Store.S.VoiceWave)
+        {
+            float lvl = Math.Clamp(AppHost.Audio.MicLevel() * 3.2f, 0, 1);
+            voice = Ease.To(voice, AppHost.MicMuted ? 0 : lvl, 14f, 0.04f);
+            using var wv = new SKPath();
+            float wy = s.Top + 3, x0w = s.Left + h * 0.6f, x1w = s.Right - h * 0.6f;
+            wv.MoveTo(x0w, wy);
+            for (float xx = x0w; xx <= x1w; xx += 3)
+            {
+                float u = (xx - x0w) / (x1w - x0w);
+                float env = (float)Math.Sin(u * Math.PI);
+                wv.LineTo(xx, wy + env * voice * 3.5f * (float)Math.Sin(u * 22 - sec * 9));
+            }
+            using var wp = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.6f, StrokeCap = SKStrokeCap.Round, Color = Gfx.A(new SKColor(48, 209, 88, 210)) };
+            c.DrawPath(wv, wp);
+        }
+        switch (act)
+        {
+            case "none":
+                if (Store.S.IdleClock && s.Width > 60)
+                    Gfx.Text(c, DateTime.Now.ToString("HH:mm"), s, 12.5f, tok.Text, true, Align.Center);
+                break;
+            case "call":
+                Gfx.Circle(c, left.Left + 4, s.MidY, 4, new SKColor(48, 209, 88));
+                Gfx.Icon(c, "", new SKRect(left.Left + 10, s.Top, left.Left + 28, s.Bottom), 13, new SKColor(48, 209, 88));
+                Gfx.Text(c, Fmt(DateTime.Now - AppHost.Calls.Since), new SKRect(rightEdge - 70, s.Top, rightEdge, s.Bottom), 13, new SKColor(48, 209, 88), true, Align.Right);
+                break;
+            case "agent":
+            {
+                var ag = AppHost.Agents.Busy;
+                var acol = new SKColor(217, 119, 87);
+                float r0 = 6.5f, cxs = left.Left + 8, cys = s.MidY;
+                using (var sp = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.2f, StrokeCap = SKStrokeCap.Round, Color = Gfx.A(acol) })
+                    c.DrawArc(new SKRect(cxs - r0, cys - r0, cxs + r0, cys + r0), (float)(sec * 360 % 360), 250, false, sp);
+                if (ag != null)
+                {
+                    string nm = ag.Name.Replace(" Code", "").Replace(" CLI", "");
+                    Gfx.Text(c, nm + "  " + Fmt(DateTime.Now - ag.WorkStart), new SKRect(rightEdge - 120, s.Top, rightEdge, s.Bottom), 12.5f, acol, true, Align.Right);
+                }
+                break;
+            }
+            case "timer":
+                Gfx.Icon(c, "", new SKRect(left.Left, s.Top, left.Left + 18, s.Bottom), 14, new SKColor(255, 159, 10));
+                Gfx.Text(c, Widgets?.TimerText ?? "", new SKRect(rightEdge - 70, s.Top, rightEdge, s.Bottom), 13, new SKColor(255, 159, 10), true, Align.Right);
+                break;
+            case "music":
+                float cs = Math.Min(22, h - 10);
+                var cr = new SKRect(left.Left, s.MidY - cs / 2, left.Left + cs, s.MidY + cs / 2);
+                if (AppHost.Media.Cover != null) Gfx.Image(c, AppHost.Media.Cover, cr, 7);
+                else Gfx.Icon(c, "", cr, 13, Themes.Album);
+                // название трека или текущая строка песни
+                if (Store.S.CollapsedText > 0)
+                {
+                    string txt = CollapsedMusicText();
+                    float ta = ui.Anim("ctext", 1, 8f);
+                    var tr = new SKRect(cr.Right + 10, s.Top, rightEdge - 30, s.Bottom);
+                    float ba = Gfx.Alpha; Gfx.Alpha = ba * ta;
+                    var col = Store.S.CollapsedText == 2 && AppHost.Lyrics.Lines != null ? Gfx.Mix(tok.Text, Themes.Album, tok.Light ? 0.5f : 0.3f) : tok.Text;
+                    tr.Offset(0, (1 - ta) * 4);
+                    Gfx.Text(c, txt, tr, 12.5f, col, Store.S.CollapsedText == 2, Align.Center);
+                    Gfx.Alpha = ba;
+                }
+                // эквалайзер из 4 полосок в цвет обложки
+                for (int i = 0; i < 4; i++)
+                {
+                    float k = Store.S.EqAnimation && AppHost.Media.Playing ? (float)(0.5 + 0.5 * Math.Sin(sec * (6.3 + i * 1.1) + i * 1.7)) : 0.35f;
+                    float bh = 4 + 10 * k;
+                    float bx = rightEdge - 22 + i * 5.5f;
+                    Gfx.Fill(c, new SKRect(bx, s.MidY - bh / 2, bx + 3, s.MidY + bh / 2), 1.5f, Themes.Album);
+                }
+                break;
+        }
+    }
+
+    string CollapsedMusicText()
+    {
+        var m = AppHost.Media;
+        if (Store.S.CollapsedText == 2 && Store.S.Lyrics)
+        {
+            var L = AppHost.Lyrics;
+            if (L.Lines != null)
+            {
+                int i = L.IndexAt(m.CurrentPosition);
+                string line = i >= 0 ? L.Lines[i].text : "";
+                return line.Length > 0 ? line : "• • •";
+            }
+        }
+        return m.Artist.Length > 0 && Store.S.CollapsedText == 1 ? m.Title + " — " + m.Artist : m.Title;
+    }
+
+    string lastCText, lastLyricsSong, lastClock;
+    float voice;
+
+    static string Fmt(TimeSpan t) => t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
+
+    void DrawPeek(SKCanvas c, SKRect s)
+    {
+        var tok = Themes.Current;
+        var r = new SKRect(Wc / 2 - PeekW / 2, s.Top, Wc / 2 + PeekW / 2, s.Top + PeekH);
+        float slide = (1 - peekA) * 6;
+        r.Offset(0, slide);
+        var icon = new SKRect(r.Left + 14, r.MidY - 17, r.Left + 48, r.MidY + 17);
+        if (peekCover != null) Gfx.Image(c, peekCover, icon, 9);
+        else Gfx.Icon(c, peekGlyph, icon, 19, peekColor);
+        float textRight = peekBar >= 0 ? r.Right - 116 : r.Right - 18;
+        if (string.IsNullOrEmpty(peekSub)) Gfx.Text(c, peekTitle, new SKRect(icon.Right + 12, r.Top, textRight, r.Bottom), 14, tok.Text, true);
+        else
+        {
+            Gfx.Text(c, peekTitle, new SKRect(icon.Right + 12, r.Top + 9, textRight, r.MidY + 1), 14, tok.Text, true);
+            Gfx.Text(c, peekSub, new SKRect(icon.Right + 12, r.MidY + 1, textRight, r.Bottom - 9), 12, tok.Dim);
+        }
+        if (peekBar >= 0)
+        {
+            float v = ui.Anim("peekbar", peekBar, 20f);
+            var tr = new SKRect(r.Right - 106, r.MidY - 3, r.Right - 18, r.MidY + 3);
+            Gfx.Fill(c, tr, 3, tok.CardHover);
+            Gfx.Fill(c, new SKRect(tr.Left, tr.Top, tr.Left + Math.Max(6, tr.Width * v), tr.Bottom), 3, tok.Text);
+        }
+    }
+
+    void DrawExpanded(SKCanvas c, float dt)
+    {
+        var tok = Themes.Current;
+        float x0 = Wc / 2 - EW / 2, y0 = Top;
+        float slideY = (1 - contentA) * -8;
+        c.Save();
+        c.Translate(0, slideY);
+
+        // --- вкладки: подсветка плавно «переезжает» ---
+        var tabs = Tabs;
+        float tx = x0 + 16, ty = y0 + 10, tw = tabs.Count > 7 ? 36 : 42, tgap = tabs.Count > 7 ? 3 : 4;
+        int ci = Math.Max(0, tabs.IndexOf(current));
+        float px = ui.Anim("tabx", tx + ci * (tw + tgap), 18f);
+        Gfx.Fill(c, new SKRect(px, ty, px + tw, ty + 30), 15, tok.CardHover);
+        for (int i = 0; i < tabs.Count; i++)
+        {
+            var m = tabs[i];
+            var r = new SKRect(tx + i * (tw + tgap), ty, tx + i * (tw + tgap) + tw, ty + 30);
+            float sel = ui.Anim("tabsel:" + m.Id, m == current ? 1 : 0, 16f);
+            float hv = ui.Hov("tab:" + m.Id);
+            if (m != current && hv > 0.01f) Gfx.Fill(c, r, 15, tok.Card.WithAlpha((byte)(tok.Card.Alpha * hv)));
+            Gfx.Icon(c, m.Glyph, r, 15, Gfx.Mix(tok.Dim, tok.Text, Math.Max(sel, hv * 0.6f)));
+            string id = m.Id;
+            var tz = ui.Add(r, "tab:" + id, () => Select(id));
+            if (Store.S.TabWheel) tz.Wheel = d => { int k = Math.Clamp(tabs.IndexOf(current) + (d < 0 ? 1 : -1), 0, tabs.Count - 1); Select(tabs[k].Id); };
+        }
+        // название вкладки
+        if (current != null)
+            Gfx.Text(c, current.Name, new SKRect(tx + tabs.Count * (tw + tgap) + 8, ty, x0 + EW - 230, ty + 30), 13, tok.Dim, true);
+
+        // --- справа: нагрузка и шестерёнка ---
+        var st = AppHost.Stats;
+        var bat = QuickSettings.Battery();
+        string stats = $"CPU {st.Cpu}%  ·  RAM {st.RamUsedGb:0.0} ГБ" + (bat.present ? $"  ·  {bat.percent}%" + (bat.charging ? "⚡" : "") : "");
+        Gfx.Text(c, stats, new SKRect(x0 + EW - 260, ty, x0 + EW - 54, ty + 30), 11, tok.Dim, false, Align.Right);
+        if (Locked) Gfx.Icon(c, "\uE72E", new SKRect(x0 + EW - 72, ty, x0 + EW - 48, ty + 30), 12, Themes.Accent);
+        ui.IconButton(c, "gear", new SKRect(x0 + EW - 46, ty, x0 + EW - 16, ty + 30), "", 14, tok.Dim, SKColors.Transparent, AppHost.OpenSettings);
+
+        // --- содержимое вкладки: смена со сдвигом ---
+        if (current != null)
+        {
+            var area = new SKRect(x0 + 16, y0 + 52, x0 + EW - 16, y0 + EH - 14);
+            float a = Gfx.Alpha;
+            Gfx.Alpha = a * tabA;
+            c.Save();
+            c.Translate((1 - tabA) * 22 * tabDir, 0);
+            try { current.Draw(c, ui, area, dt); } catch (Exception ex) { Log.Write(ex); }
+            c.Restore();
+            Gfx.Alpha = a;
+        }
+        c.Restore();
+    }
+
+    public override void Destroy()
+    {
+        Frames.Remove(this);
+        backing?.Destroy();
+        try { W32.RevokeDragDrop(Hwnd); } catch { }
+        base.Destroy();
+    }
+}

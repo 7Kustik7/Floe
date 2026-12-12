@@ -1,0 +1,10 @@
+bin/
+obj/
+App/
+App_new/
+App_old/
+*.user
+.vs/
+build_log.txt
+build_status.txt
+update.request
