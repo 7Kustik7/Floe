@@ -15,6 +15,7 @@ public static class AppHost
     public const string Version = "4.19";
     public static readonly string[] WhatsNew =
     {
+        "4.19: установка больше не спрашивает про сертификат tomscorp.",
         "4.19: установка по иконке «Floe Setup» вместо build.bat.",
         "4.18: звонки и голосовые в WeChat, Discord, Telegram снова видны, даже когда Chrome держит микрофон.",
         "4.17: островок раскрывается, только когда курсор на нём самом; рядом и при перетаскивании — не мешает.",

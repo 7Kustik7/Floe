@@ -1,6 +1,6 @@
 ﻿# Подпись программ издателем tomscorp.
-# Создаётся собственный сертификат tomscorp (один раз) и добавляется в доверенные только на этом компьютере.
-# Windows при первом добавлении спросит подтверждение — нажмите «Да».
+# Создаётся собственный сертификат tomscorp (один раз) и хранится только у текущего пользователя.
+# В доверенные корневые он не добавляется — поэтому Windows больше не показывает окно «установить сертификат?».
 param([string[]]$Files)
 $ErrorActionPreference = 'Continue'
 try {
@@ -10,13 +10,6 @@ try {
         $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=tomscorp' -FriendlyName 'tomscorp' `
             -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(10) -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256
     }
-    $tmp = Join-Path $env:TEMP 'tomscorp.cer'
-    Export-Certificate -Cert $cert -FilePath $tmp | Out-Null
-    foreach ($store in 'Root', 'TrustedPublisher') {
-        $have = Get-ChildItem "Cert:\CurrentUser\$store" -ErrorAction SilentlyContinue | Where-Object Thumbprint -eq $cert.Thumbprint
-        if (-not $have) { Import-Certificate -FilePath $tmp -CertStoreLocation "Cert:\CurrentUser\$store" | Out-Null }
-    }
-    Remove-Item $tmp -ErrorAction SilentlyContinue
     foreach ($f in $Files) {
         if (Test-Path $f) {
             $r = Set-AuthenticodeSignature -FilePath $f -Certificate $cert -HashAlgorithm SHA256 -ErrorAction SilentlyContinue
