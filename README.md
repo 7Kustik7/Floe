@@ -1,12 +1,12 @@
 # Floe
 
-**Floe** — островок в стиле Dynamic Island и плавающая панель задач для Windows 10 и 11.
+**Floe** — бесплатная альтернатива NotchPixel для Windows 10 и 11: островок в стиле Dynamic Island наверху экрана и плавающая панель задач внизу.
 Вверху экрана живёт маленькая капсула: музыка, звонки, виджеты, буфер обмена, быстрый запуск.
 Внизу — аккуратная панель-остров вместо обычной панели задач Windows.
 
 Настройки — в отдельном приложении **Floe Studio**: открыли, поменяли, закрыли. В фоне оно не работает.
 
-*Floe is a Dynamic Island–style notch and a floating taskbar for Windows 10/11. The interface is available in Russian, English and Uzbek (follows the Windows language by default).*
+*Floe is a free NotchPixel-like Dynamic Island and floating taskbar for Windows 10/11 — music, call timer, widgets, clipboard, quick launch, window snapping, live wallpapers, stream mode and a phone remote. The interface is available in Russian, English and Uzbek (follows the Windows language by default).*
 
 ## Что умеет
 
