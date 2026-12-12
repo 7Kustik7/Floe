@@ -12,9 +12,10 @@ namespace MyNotch;
 /// <summary>Связывает всё вместе: сервисы, окна, горячие клавиши, трей, сон в играх, сторож.</summary>
 public static class AppHost
 {
-    public const string Version = "4.19";
+    public const string Version = "4.20";
     public static readonly string[] WhatsNew =
     {
+        "4.20: пульт для телефона: лайки и дизлайки Яндекс Музыки, перемотка, колонки, тачпад, клавиатура, презентации, яркость, снимок экрана, ссылки, сон и выключение.",
         "4.19: установка больше не спрашивает про сертификат tomscorp.",
         "4.19: установка по иконке «Floe Setup» вместо build.bat.",
         "4.18: звонки и голосовые в WeChat, Discord, Telegram снова видны, даже когда Chrome держит микрофон.",

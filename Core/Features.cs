@@ -271,10 +271,24 @@ public sealed class PhoneServer
                     else await Send(ns, 200, "image/png", png);
                     break;
                 case "/api/cmd":
-                    q.TryGetValue("c", out var cmd); q.TryGetValue("v", out var v);
+                    q.TryGetValue("c", out var cmd); q.TryGetValue("v", out var v); q.TryGetValue("w", out var w);
                     string text = method == "POST" ? Encoding.UTF8.GetString(body) : "";
-                    string res = await OnUi(() => Command(cmd ?? "", v ?? "", text));
+                    string res;
+                    if (cmd == "like" || cmd == "dislike")
+                    {
+                        // UI Automation — в фоновом потоке, чтобы островок не подвисал
+                        res = await Task.Run(() => YandexMusic.Rate(cmd == "like"));
+                        string shown = L.T(res);
+                        await OnUi(() => { AppHost.Island.ShowPeek(cmd == "like" ? "\uEB52" : "\uE8D8", L.T("Яндекс Музыка"), shown, cmd == "like" ? new SKColor(255, 80, 100) : Themes.Accent, -1, null, 2200); return 0; });
+                        res = shown;
+                    }
+                    else res = await OnUi(() => Command(cmd ?? "", v ?? "", w ?? "", text));
                     await Send(ns, 200, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(res ?? "ok"));
+                    break;
+                case "/api/screen":
+                    var jpg = await OnUi(ScreenJpeg);
+                    if (jpg == null) await Send(ns, 404, "text/plain", Array.Empty<byte>());
+                    else await Send(ns, 200, "image/jpeg", jpg);
                     break;
                 default: await Send(ns, 404, "text/plain", Array.Empty<byte>()); break;
             }
@@ -334,7 +348,17 @@ public sealed class PhoneServer
         sb.Append($"\"has\":{(m.HasSession ? "true" : "false")},\"pos\":{pos.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)},\"dur\":{m.Duration.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)},\"cover\":{m.CoverVersion},");
         sb.Append($"\"vol\":{(int)Math.Round((a?.Volume ?? 0) * 100)},\"muted\":{((a?.Muted ?? false) ? "true" : "false")},\"mic\":{(AppHost.MicMuted ? "true" : "false")},");
         sb.Append($"\"call\":{(c.Active ? "true" : "false")},\"callApp\":{J(c.App)},\"callSec\":{(c.Active ? (int)(DateTime.Now - c.Since).TotalSeconds : 0)},");
-        sb.Append($"\"pc\":{J(Environment.MachineName)},\"power\":{(Store.S.PhoneAllowPower ? "true" : "false")}");
+        sb.Append($"\"pc\":{J(Environment.MachineName)},\"power\":{(Store.S.PhoneAllowPower ? "true" : "false")},");
+        sb.Append($"\"shuffle\":{(m.Shuffle ? "true" : "false")},\"repeat\":{(int)m.Repeat},\"ym\":{(m.SourceId.Contains("yandex", StringComparison.OrdinalIgnoreCase) || YandexMusic.Available ? "true" : "false")},");
+        var st = AppHost.Stats; var bat = QuickSettings.Battery();
+        sb.Append($"\"cpu\":{st?.Cpu ?? 0},\"ram\":{st?.Ram ?? 0},\"bat\":{(bat.present ? bat.percent : -1)},\"chg\":{(bat.charging ? "true" : "false")},");
+        sb.Append("\"outs\":[");
+        if (a != null)
+        {
+            bool first = true;
+            foreach (var d in a.Outputs.Take(8)) { if (!first) sb.Append(','); first = false; sb.Append($"{{\"id\":{J(d.Id)},\"name\":{J(d.Name)},\"on\":{(d.Id == a.DefaultOutId ? "true" : "false")}}}"); }
+        }
+        sb.Append(']');
         sb.Append('}');
         return sb.ToString();
     }
@@ -348,111 +372,249 @@ public sealed class PhoneServer
         return data?.ToArray();
     }
 
-    string Command(string c, string v, string text)
+    static byte[] ScreenJpeg()
+    {
+        var mon = AppHost.Island?.Monitor ?? Monitors.Pick(-1);
+        var b = mon.Bounds;
+        using var shot = ScreenGrab.Grab(b.Left, b.Top, b.Right - b.Left, b.Bottom - b.Top);
+        if (shot == null) return null;
+        int w = Math.Min(1280, shot.Width), h = (int)Math.Round(shot.Height * (w / (double)shot.Width));
+        using var small = shot.Resize(new SKImageInfo(w, h), SKFilterQuality.Medium);
+        using var img = SKImage.FromBitmap(small ?? shot);
+        using var data = img.Encode(SKEncodedImageFormat.Jpeg, 72);
+        return data?.ToArray();
+    }
+
+    [DllImport("powrprof.dll")] static extern bool SetSuspendState(bool hibernate, bool force, bool disableWake);
+
+    static void Run(string file, string args)
+    {
+        try { Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true }); } catch (Exception ex) { Log.Write(ex); }
+    }
+
+    string Command(string c, string v, string w, string text)
     {
         var m = AppHost.Media; var a = AppHost.Audio;
+        int.TryParse(v, out int iv); int.TryParse(w, out int iw);
+        bool power = Store.S.PhoneAllowPower;
         switch (c)
         {
+            // музыка
             case "play": m.PlayPause(); break;
             case "next": m.Next(); break;
             case "prev": m.Prev(); break;
-            case "vol": if (int.TryParse(v, out int vol) && a != null) { a.Volume = Math.Clamp(vol, 0, 100) / 100f; AppHost.VolumeTouchedByUs = Environment.TickCount64; } break;
+            case "seek": if (double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sec)) m.Seek(TimeSpan.FromSeconds(Math.Max(0, sec))); break;
+            case "shuffle": m.ToggleShuffle(); break;
+            case "repeat": m.CycleRepeat(); break;
+            // звук
+            case "vol": if (a != null) { a.Volume = Math.Clamp(iv, 0, 100) / 100f; AppHost.VolumeTouchedByUs = Environment.TickCount64; } break;
             case "mute": if (a != null) a.Muted = !a.Muted; break;
+            case "out": if (a != null && v.Length > 0) a.SetDefaultOutput(v); break;
             case "mic": AppHost.ToggleMic(); break;
+            case "bright":
+            {
+                var mon = AppHost.Island?.Monitor?.Handle ?? IntPtr.Zero;
+                int val = Math.Clamp(iv, 0, 100);
+                Task.Run(() => AppHost.Quick.SetBrightness(mon, val));
+                break;
+            }
+            // мышь и клавиатура
+            case "move": RemoteInput.Move(iv, iw); break;
+            case "click": RemoteInput.Click(false); break;
+            case "rclick": RemoteInput.Click(true); break;
+            case "scroll": RemoteInput.Scroll(iv); break;
+            case "key": if (!RemoteInput.Press(v)) return "unknown key"; break;
+            case "type": if (text.Length > 0) RemoteInput.Type(text); break;
+            // буфер, ссылки
             case "clip":
                 if (text.Length > 0)
                 {
                     ClipboardIO.WriteText(AppHost.Island.Hwnd, text);
-                    AppHost.Island.ShowPeek("", L.T("Текст с телефона"), text.Length > 60 ? text[..60] + "…" : text, Themes.Accent, -1, null, 2600);
+                    AppHost.Island.ShowPeek("\uE8EA", L.T("Текст с телефона"), text.Length > 60 ? text[..60] + "…" : text, Themes.Accent, -1, null, 2600);
                 }
                 break;
             case "getclip": return ClipboardIO.ReadText() ?? "";
-            case "lock": if (Store.S.PhoneAllowPower) LockWorkStation(); break;
-            case "screenoff": if (Store.S.PhoneAllowPower) SendMessage(new IntPtr(0xFFFF), 0x0112, new IntPtr(0xF170), new IntPtr(2)); break;
-            case "find": AppHost.Island.ShowPeek("", L.T("Вас ищут с телефона"), Environment.MachineName, Themes.Accent, -1, null, 4000); break;
+            case "url":
+            {
+                string u = text.Trim();
+                if (!u.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !u.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    u = u.Contains('.') && !u.Contains(' ') ? "https://" + u : "https://www.google.com/search?q=" + Uri.EscapeDataString(u);
+                try { Process.Start(new ProcessStartInfo(u) { UseShellExecute = true }); } catch (Exception ex) { return ex.Message; }
+                AppHost.Island.ShowPeek("\uE774", L.T("Открыто с телефона"), u, Themes.Accent, -1, null, 2600);
+                break;
+            }
+            // компьютер
+            case "find": AppHost.Island.ShowPeek("\uE8EA", L.T("Вас ищут с телефона"), Environment.MachineName, Themes.Accent, -1, null, 4000); break;
+            case "lock": if (power) LockWorkStation(); break;
+            case "screenoff": if (power) SendMessage(new IntPtr(0xFFFF), 0x0112, new IntPtr(0xF170), new IntPtr(2)); break;
+            case "sleep": if (power) Task.Run(() => SetSuspendState(false, false, false)); break;
+            case "shutdown": if (power) Run("shutdown.exe", "/s /t 30 /c \"Floe: выключение с телефона\""); break;
+            case "restart": if (power) Run("shutdown.exe", "/r /t 30 /c \"Floe: перезагрузка с телефона\""); break;
+            case "cancel": Run("shutdown.exe", "/a"); break;
         }
         return "ok";
     }
 
     // ---------- страница пульта ----------
+    // [[текст]] — подпись в HTML, {{текст}} — строка для JavaScript; обе переводятся на язык интерфейса
     static string Page()
     {
-        string T(string s) => WebUtility.HtmlEncode(L.T(s));
-        string Js(string s) => System.Text.Json.JsonSerializer.Serialize(L.T(s));
-        string lang = L.Lang;
-        return @"<!DOCTYPE html><html lang='" + lang + @"'><head><meta charset='utf-8'>
-<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'>
-<meta name='theme-color' content='#0b0b0d'><title>Floe</title>
+        string html = PageHtml.Replace("%LANG%", L.Lang);
+        html = System.Text.RegularExpressions.Regex.Replace(html, @"\{\{(.+?)\}\}", m => System.Text.Json.JsonSerializer.Serialize(L.T(m.Groups[1].Value)));
+        html = System.Text.RegularExpressions.Regex.Replace(html, @"\[\[(.+?)\]\]", m => WebUtility.HtmlEncode(L.T(m.Groups[1].Value)));
+        return html;
+    }
+
+    const string PageHtml = """
+<!DOCTYPE html><html lang="%LANG%"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#0b0b0d"><meta name="apple-mobile-web-app-capable" content="yes"><title>Floe</title>
 <style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:#0b0b0d;color:#f2f2f4;font:15px -apple-system,system-ui,Segoe UI,Roboto,sans-serif;padding:18px 16px 40px;max-width:520px;margin:auto}
-h1{font-size:13px;font-weight:600;color:#8a8a93;letter-spacing:.08em;text-transform:uppercase;margin:6px 4px 14px;display:flex;justify-content:space-between}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+body{margin:0;background:#0b0b0d;color:#f2f2f4;font:15px -apple-system,system-ui,Segoe UI,Roboto,sans-serif;padding:14px 14px 96px;max-width:560px;margin:auto}
+h1{font-size:12px;font-weight:600;color:#8a8a93;letter-spacing:.08em;text-transform:uppercase;margin:4px 4px 12px;display:flex;justify-content:space-between}
 .card{background:#17171b;border:1px solid #232329;border-radius:22px;padding:16px;margin-bottom:12px}
 .now{display:flex;gap:14px;align-items:center}
-#cov{width:84px;height:84px;border-radius:16px;background:#26262c center/cover;flex:none}
+#cov{width:88px;height:88px;border-radius:16px;background:#26262c center/cover;flex:none}
 #tt{font-weight:650;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #ar{color:#9a9aa3;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #src{color:#6c6c75;font-size:12px;margin-top:6px}
-.bar{height:4px;background:#2a2a30;border-radius:2px;margin:16px 0 6px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#fff;border-radius:2px}
 .tm{display:flex;justify-content:space-between;color:#7a7a83;font-size:12px}
-.ctl{display:flex;justify-content:center;gap:22px;margin-top:10px}
-button{font:inherit;color:inherit;background:#232329;border:0;border-radius:16px;padding:14px;cursor:pointer}
-button:active{transform:scale(.96);background:#2e2e35}
-.ctl button{width:62px;height:62px;border-radius:31px;font-size:22px}
-.ctl .pp{width:74px;height:74px;border-radius:37px;background:#f2f2f4;color:#0b0b0d;font-size:26px}
+.ctl{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+button{font:inherit;color:inherit;background:#232329;border:0;border-radius:16px;padding:12px;cursor:pointer}
+button:active{transform:scale(.95);background:#2e2e35}
+.ctl button{width:54px;height:54px;border-radius:27px;font-size:20px}
+.ctl .pp{width:72px;height:72px;border-radius:36px;background:#f2f2f4;color:#0b0b0d;font-size:26px}
+.ctl .sm{width:44px;height:44px;font-size:16px;background:transparent;color:#8a8a93}.ctl .sm.on{color:#fff;background:#2a2a31}
 .row{display:flex;align-items:center;gap:12px}
-input[type=range]{flex:1;accent-color:#fff;height:28px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+input[type=range]{flex:1;accent-color:#fff;height:30px;width:100%}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.g3{grid-template-columns:1fr 1fr 1fr}
 .grid button{display:flex;gap:8px;align-items:center;justify-content:center;min-height:52px}
 .on{background:#3a1416!important;color:#ff6b6b}
-textarea{width:100%;min-height:74px;background:#0f0f12;color:#eee;border:1px solid #2a2a30;border-radius:14px;padding:12px;font:inherit;resize:vertical}
-.lbl{color:#8a8a93;font-size:12px;margin:0 2px 10px}
+.lk{background:#3a1620!important;color:#ff6b86}
+textarea,input[type=text]{width:100%;background:#0f0f12;color:#eee;border:1px solid #2a2a30;border-radius:14px;padding:12px;font:inherit;-webkit-user-select:text;user-select:text}
+textarea{min-height:70px;resize:vertical}
+.lbl{color:#8a8a93;font-size:12px;margin:0 2px 10px;display:flex;justify-content:space-between}
 #call{display:none;background:#10261a;border-color:#1d4a30;color:#7be0a0}
 .dot{width:8px;height:8px;border-radius:4px;background:#30d158;display:inline-block;margin-right:8px}
 #off{display:none;text-align:center;color:#ff8a80}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{padding:9px 14px;border-radius:12px;font-size:13px}.chips .sel{background:#f2f2f4;color:#0b0b0d}
+#pad{height:300px;border-radius:22px;background:#121216;border:1px solid #26262c;touch-action:none;display:flex;align-items:center;justify-content:center;color:#4a4a52;font-size:13px;text-align:center;padding:20px}
+.tab{display:none}.tab.show{display:block}
+nav{position:fixed;left:0;right:0;bottom:0;background:rgba(14,14,17,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid #232329;display:flex;justify-content:center;padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+nav button{flex:1;max-width:180px;background:transparent;color:#7a7a83;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px}
+nav button b{font-size:20px;font-weight:400}nav button.sel{color:#fff}
+#shot{width:100%;border-radius:14px;margin-top:10px;display:none}
+.stat{display:flex;gap:10px}.stat div{flex:1;background:#0f0f12;border-radius:14px;padding:10px;text-align:center}.stat b{display:block;font-size:20px}.stat span{color:#7a7a83;font-size:11px}
+#toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:#f2f2f4;color:#0b0b0d;padding:10px 16px;border-radius:14px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90%;text-align:center}
 </style></head><body>
-<h1><span>Floe · <b id='pc'></b></span><span id='st'></span></h1>
-<div id='off' class='card'>" + T("Нет связи с компьютером — проверьте, что Floe запущен и телефон в той же сети Wi-Fi.") + @"</div>
-<div id='call' class='card'><span class='dot'></span><b id='ca'></b> · <span id='cs'></span></div>
-<div class='card'>
- <div class='now'><div id='cov'></div><div style='min-width:0;flex:1'><div id='tt'>—</div><div id='ar'></div><div id='src'></div></div></div>
- <div class='bar'><i id='pb'></i></div><div class='tm'><span id='p0'>0:00</span><span id='p1'>0:00</span></div>
- <div class='ctl'><button onclick=""cmd('prev')"">&#x23EE;</button><button class='pp' id='pp' onclick=""cmd('play')"">&#x25B6;</button><button onclick=""cmd('next')"">&#x23ED;</button></div>
+<h1><span>Floe · <b id="pc"></b></span><span id="st"></span></h1>
+<div id="off" class="card">[[Нет связи с компьютером — проверьте, что Floe запущен и телефон в той же сети Wi-Fi.]]</div>
+<div id="call" class="card"><span class="dot"></span><b id="ca"></b> · <span id="cs"></span></div>
+
+<div class="tab show" id="t0">
+ <div class="card">
+  <div class="now"><div id="cov"></div><div style="min-width:0;flex:1"><div id="tt">—</div><div id="ar"></div><div id="src"></div></div></div>
+  <input id="seek" type="range" min="0" max="100" value="0" style="margin-top:12px" oninput="seeking=true" onchange="doSeek(this.value)">
+  <div class="tm"><span id="p0">0:00</span><span id="p1">0:00</span></div>
+  <div class="ctl"><button class="sm" id="shf" onclick="cmd('shuffle')">&#x1F500;</button><button onclick="cmd('prev')">&#x23EE;</button><button class="pp" id="pp" onclick="cmd('play')">&#x25B6;</button><button onclick="cmd('next')">&#x23ED;</button><button class="sm" id="rep" onclick="cmd('repeat')">&#x1F501;</button></div>
+ </div>
+ <div class="card grid" id="ymc">
+  <button onclick="rate('dislike')">&#x1F44E; <span>[[Не нравится]]</span></button>
+  <button id="lkb" onclick="rate('like')">&#x2665; <span>[[Нравится]]</span></button>
+ </div>
+ <div class="card">
+  <div class="lbl"><span>[[Громкость]]</span><b id="vv"></b></div>
+  <div class="row"><button id="mu" onclick="cmd('mute')" style="width:52px">&#x1F50A;</button><input id="vol" type="range" min="0" max="100" oninput="vol(this.value)"></div>
+ </div>
+ <div class="card"><div class="lbl"><span>[[Вывод звука]]</span></div><div class="chips" id="outs"></div></div>
+ <div class="card grid"><button id="mic" onclick="cmd('mic')">&#x1F399; <span>[[Микрофон]]</span></button><button onclick="cmd('find')">&#x1F4E3; <span>[[Найти ПК]]</span></button></div>
 </div>
-<div class='card'>
- <div class='lbl'>" + T("Громкость") + @" <b id='vv'></b></div>
- <div class='row'><button id='mu' onclick=""cmd('mute')"" style='width:52px'>&#x1F50A;</button><input id='vol' type='range' min='0' max='100' oninput='vol(this.value)'></div>
+
+<div class="tab" id="t1">
+ <div id="pad">[[Водите пальцем — курсор. Касание — щелчок, двумя пальцами — правая кнопка и прокрутка.]]</div>
+ <div class="grid" style="margin:10px 0 12px"><button onclick="cmd('click')">[[Левая кнопка]]</button><button onclick="cmd('rclick')">[[Правая кнопка]]</button></div>
+ <div class="card">
+  <div class="lbl"><span>[[Презентация]]</span></div>
+  <div class="grid g3"><button onclick="key('left')" style="font-size:22px">&#x2190;</button><button onclick="key('f5')">[[Начать]]</button><button onclick="key('right')" style="font-size:22px">&#x2192;</button>
+  <button onclick="key('shiftf5')">[[С текущего]]</button><button onclick="key('b')">[[Чёрный экран]]</button><button onclick="key('esc')">[[Выйти]]</button></div>
+ </div>
+ <div class="card">
+  <div class="lbl"><span>[[Клавиатура]]</span></div>
+  <div class="row"><input type="text" id="kt" placeholder="[[Текст для ввода…]]"><button onclick="typeText()">[[Ввести]]</button></div>
+  <div class="grid g3" style="margin-top:10px"><button onclick="key('enter')">Enter</button><button onclick="key('backspace')">&#x232B;</button><button onclick="key('esc')">Esc</button>
+  <button onclick="key('tab')">Tab</button><button onclick="key('space')">[[Пробел]]</button><button onclick="key('alttab')">Alt+Tab</button>
+  <button onclick="key('up')">&#x2191;</button><button onclick="key('down')">&#x2193;</button><button onclick="key('f11')">F11</button></div>
+ </div>
 </div>
-<div class='card grid'>
- <button id='mic' onclick=""cmd('mic')"">&#x1F399; <span>" + T("Микрофон") + @"</span></button>
- <button onclick=""cmd('find')"">&#x1F4E3; <span>" + T("Найти ПК") + @"</span></button>
- <button class='pw' onclick=""cmd('lock')"">&#x1F512; <span>" + T("Заблокировать") + @"</span></button>
- <button class='pw' onclick=""cmd('screenoff')"">&#x1F311; <span>" + T("Выключить экран") + @"</span></button>
+
+<div class="tab" id="t2">
+ <div class="card"><div class="stat"><div><b id="cpu">—</b><span>CPU</span></div><div><b id="ram">—</b><span>RAM</span></div><div id="batw"><b id="bat">—</b><span>[[Батарея]]</span></div></div></div>
+ <div class="card"><div class="lbl"><span>[[Яркость]]</span><b id="bv"></b></div><input id="bright" type="range" min="0" max="100" value="70" oninput="bright(this.value)"></div>
+ <div class="card"><div class="lbl"><span>[[Экран компьютера]]</span></div><button style="width:100%" onclick="shot()">&#x1F4F8; [[Посмотреть, что на экране]]</button><img id="shot"></div>
+ <div class="card">
+  <div class="lbl"><span>[[Открыть на компьютере]]</span></div>
+  <div class="row"><input type="text" id="url" placeholder="[[Ссылка или запрос]]"><button onclick="openUrl()">[[Открыть]]</button></div>
+ </div>
+ <div class="card">
+  <div class="lbl"><span>[[Буфер обмена]]</span></div>
+  <textarea id="tx" placeholder="[[Текст для компьютера…]]"></textarea>
+  <div class="grid" style="margin-top:10px"><button onclick="sendClip()">[[На компьютер]]</button><button onclick="getClip()">[[С компьютера]]</button></div>
+ </div>
+ <div class="card grid pw">
+  <button onclick="cmd('lock')">&#x1F512; <span>[[Заблокировать]]</span></button>
+  <button onclick="cmd('screenoff')">&#x1F311; <span>[[Выключить экран]]</span></button>
+  <button onclick="ask('sleep',{{Отправить компьютер в сон?}})">&#x1F4A4; <span>[[Сон]]</span></button>
+  <button onclick="ask('restart',{{Перезагрузить компьютер через 30 секунд?}})">&#x1F504; <span>[[Перезагрузка]]</span></button>
+  <button onclick="ask('shutdown',{{Выключить компьютер через 30 секунд?}})">&#x23FB; <span>[[Выключить]]</span></button>
+  <button onclick="cmd('cancel');toast({{Выключение отменено}})">&#x270B; <span>[[Отменить выключение]]</span></button>
+ </div>
 </div>
-<div class='card'>
- <div class='lbl'>" + T("Буфер обмена") + @"</div>
- <textarea id='tx' placeholder='" + T("Текст для компьютера…") + @"'></textarea>
- <div class='grid' style='margin-top:10px'><button onclick='sendClip()'>" + T("На компьютер") + @"</button><button onclick='getClip()'>" + T("С компьютера") + @"</button></div>
-</div>
+
+<nav><button class="sel" onclick="tab(0)"><b>&#x266B;</b>[[Музыка]]</button><button onclick="tab(1)"><b>&#x1F5B1;</b>[[Пульт]]</button><button onclick="tab(2)"><b>&#x1F4BB;</b>[[Компьютер]]</button></nav>
+<div id="toast"></div>
 <script>
-const K=new URLSearchParams(location.search).get('k');let S=null,cv=-1,vt=0,last=Date.now();
+const K=new URLSearchParams(location.search).get('k');let S=null,cv=-1,vt=0,bt=0,last=Date.now(),seeking=false;
 const $=i=>document.getElementById(i);
 const f=s=>{s=Math.max(0,Math.floor(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
-async function cmd(c,v,body){try{const r=await fetch('/api/cmd?k='+K+'&c='+c+(v!=null?'&v='+v:''),{method:body!=null?'POST':'GET',body});setTimeout(poll,150);return await r.text()}catch(e){}}
+function q(c,v,w){return '/api/cmd?k='+K+'&c='+c+(v!=null?'&v='+encodeURIComponent(v):'')+(w!=null?'&w='+w:'')}
+async function cmd(c,v,body,w){try{const r=await fetch(q(c,v,w),{method:body!=null?'POST':'GET',body});setTimeout(poll,150);return await r.text()}catch(e){}}
+function toast(t){const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(e._t);e._t=setTimeout(()=>e.style.opacity=0,2200)}
+function tab(i){document.querySelectorAll('.tab').forEach((t,j)=>t.classList.toggle('show',j==i));document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('sel',j==i));try{localStorage.setItem('floeTab',i)}catch(e){}}
 function vol(v){$('vv').textContent=v+'%';clearTimeout(vt);vt=setTimeout(()=>cmd('vol',v),120)}
-async function sendClip(){const t=$('tx').value;if(t){await cmd('clip',null,t);$('tx').value=''}}
-async function getClip(){$('tx').value=await cmd('getclip')||''}
+function bright(v){$('bv').textContent=v+'%';clearTimeout(bt);bt=setTimeout(()=>cmd('bright',v),200)}
+function doSeek(p){seeking=false;if(S&&S.dur>0)cmd('seek',(S.dur*p/100).toFixed(1))}
+async function rate(c){const r=await cmd(c);if(r)toast(r)}
+function key(k){cmd('key',k)}
+async function typeText(){const t=$('kt').value;if(t){await cmd('type',null,t);$('kt').value=''}}
+async function openUrl(){const u=$('url').value.trim();if(u){await cmd('url',null,u);$('url').value='';toast({{Открыто на компьютере}})}}
+async function sendClip(){const t=$('tx').value;if(t){await cmd('clip',null,t);$('tx').value='';toast({{Отправлено}})}}
+async function getClip(){const t=await cmd('getclip')||'';$('tx').value=t;try{await navigator.clipboard.writeText(t);toast({{Скопировано и на телефон}})}catch(e){}}
+function ask(c,t){if(confirm(t))cmd(c)}
+function shot(){const i=$('shot');i.src='/api/screen?k='+K+'&t='+Date.now();i.style.display='block'}
 async function poll(){try{const r=await fetch('/api/state?k='+K,{cache:'no-store'});S=await r.json();last=Date.now();draw()}catch(e){}
  $('off').style.display=Date.now()-last>6000?'block':'none'}
-function draw(){if(!S)return;$('pc').textContent=S.pc;$('tt').textContent=S.has?(S.title||'—'):" + Js("Ничего не играет") + @";$('ar').textContent=S.artist||'';$('src').textContent=S.app||'';
- $('pp').innerHTML=S.playing?'&#x23F8;':'&#x25B6;';$('pb').style.width=(S.dur>0?100*S.pos/S.dur:0)+'%';$('p0').textContent=f(S.pos);$('p1').textContent=f(S.dur);
+function draw(){if(!S)return;$('pc').textContent=S.pc;$('tt').textContent=S.has?(S.title||'—'):{{Ничего не играет}};$('ar').textContent=S.artist||'';$('src').textContent=S.app||'';
+ $('pp').innerHTML=S.playing?'&#x23F8;':'&#x25B6;';if(!seeking)$('seek').value=S.dur>0?100*S.pos/S.dur:0;$('p0').textContent=f(S.pos);$('p1').textContent=f(S.dur);
+ $('shf').classList.toggle('on',!!S.shuffle);$('rep').classList.toggle('on',S.repeat>0);$('rep').innerHTML=S.repeat==1?'&#x1F502;':'&#x1F501;';
+ $('ymc').style.display=S.ym?'grid':'none';
  if(S.cover!==cv){cv=S.cover;$('cov').style.backgroundImage='url(/api/cover?k='+K+'&v='+cv+')'}
  if(document.activeElement!==$('vol')){$('vol').value=S.vol;$('vv').textContent=S.vol+'%'}
  $('mu').classList.toggle('on',S.muted);$('mic').classList.toggle('on',S.mic);
  $('call').style.display=S.call?'block':'none';$('ca').textContent=S.callApp;$('cs').textContent=f(S.callSec);
+ $('cpu').textContent=S.cpu+'%';$('ram').textContent=S.ram+'%';$('batw').style.display=S.bat<0?'none':'';$('bat').textContent=S.bat+'%'+(S.chg?' ⚡':'');
+ const o=$('outs');const sig=JSON.stringify(S.outs);if(o._sig!==sig){o._sig=sig;o.innerHTML='';S.outs.forEach(d=>{const b=document.createElement('button');b.textContent=d.name;if(d.on)b.className='sel';b.onclick=()=>cmd('out',d.id);o.appendChild(b)})}
  document.querySelectorAll('.pw').forEach(b=>b.style.display=S.power?'':'none')}
-setInterval(()=>{if(S&&S.playing&&S.dur>0){S.pos=Math.min(S.dur,S.pos+1);draw()}},1000);
+// тачпад
+(function(){const p=$('pad');let lx=0,ly=0,ax=0,ay=0,sy=0,moved=false,t0=0,fingers=0,busy=false;
+ p.addEventListener('touchstart',e=>{e.preventDefault();fingers=e.touches.length;const t=e.touches[0];lx=t.clientX;ly=t.clientY;sy=ly;moved=false;t0=Date.now()},{passive:false});
+ p.addEventListener('touchmove',e=>{e.preventDefault();const t=e.touches[0];const dx=t.clientX-lx,dy=t.clientY-ly;lx=t.clientX;ly=t.clientY;if(Math.abs(dx)+Math.abs(dy)>1)moved=true;
+  if(e.touches.length>=2){const d=t.clientY-sy;if(Math.abs(d)>24){cmd('scroll',d>0?1:-1);sy=t.clientY}}else{ax+=dx*1.8;ay+=dy*1.8}},{passive:false});
+ p.addEventListener('touchend',e=>{e.preventDefault();if(!moved&&Date.now()-t0<250){cmd(fingers>=2?'rclick':'click')}if(e.touches.length==0)fingers=0},{passive:false});
+ setInterval(async()=>{if(busy||(Math.abs(ax)<1&&Math.abs(ay)<1))return;const x=Math.round(ax),y=Math.round(ay);ax-=x;ay-=y;busy=true;try{await fetch(q('move',x,y))}catch(e){}busy=false},30)})();
+setInterval(()=>{if(S&&S.playing&&S.dur>0&&!seeking){S.pos=Math.min(S.dur,S.pos+1);$('p0').textContent=f(S.pos);$('seek').value=100*S.pos/S.dur}},1000);
+try{const t=+localStorage.getItem('floeTab');if(t)tab(t)}catch(e){}
 setInterval(poll,1500);poll();
-</script></body></html>";
-    }
+</script></body></html>
+""";
 }

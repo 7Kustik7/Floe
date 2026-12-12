@@ -1,0 +1,192 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace MyNotch.Core;
+
+/// <summary>
+/// Лайк и дизлайк в Яндекс Музыке. У Яндекс Музыки нет открытого API для этого, поэтому Floe нажимает
+/// кнопки «Нравится» / «Не нравится» в плеере через специальные возможности Windows (UI Automation) —
+/// так же, как экранный диктор. Работает и с приложением, и с вкладкой в браузере.
+/// </summary>
+public static class YandexMusic
+{
+    // ---- минимальные COM-интерфейсы UI Automation (порядок методов как в UIAutomationClient.h) ----
+    [ComImport, Guid("ff48dba4-60ef-4201-aa87-54103eef594e")] class CUIAutomation { }
+
+    [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUIAutomation
+    {
+        void _CompareElements(); void _CompareRuntimeIds(); void _GetRootElement();
+        IUIAutomationElement ElementFromHandle(IntPtr hwnd);
+        void _ElementFromPoint(); void _GetFocusedElement(); void _GetRootElementBuildCache(); void _ElementFromHandleBuildCache();
+        void _ElementFromPointBuildCache(); void _GetFocusedElementBuildCache(); void _CreateTreeWalker(); void _ControlViewWalker();
+        void _ContentViewWalker(); void _RawViewWalker(); void _RawViewCondition(); void _ControlViewCondition(); void _ContentViewCondition();
+        void _CreateCacheRequest(); void _CreateTrueCondition(); void _CreateFalseCondition();
+        IUIAutomationCondition CreatePropertyCondition(int propertyId, [MarshalAs(UnmanagedType.Struct)] object value);
+    }
+
+    [ComImport, Guid("352ffba8-0973-437c-a61f-f64cafd81df9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUIAutomationCondition { }
+
+    [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUIAutomationElement
+    {
+        void _SetFocus(); void _GetRuntimeId();
+        IUIAutomationElement FindFirst(int scope, IUIAutomationCondition condition);
+        IUIAutomationElementArray FindAll(int scope, IUIAutomationCondition condition);
+        void _FindFirstBuildCache(); void _FindAllBuildCache(); void _BuildUpdatedCache();
+        [return: MarshalAs(UnmanagedType.Struct)] object GetCurrentPropertyValue(int propertyId);
+        void _GetCurrentPropertyValueEx(); void _GetCachedPropertyValue(); void _GetCachedPropertyValueEx();
+        void _GetCurrentPatternAs(); void _GetCachedPatternAs();
+        [return: MarshalAs(UnmanagedType.IUnknown)] object GetCurrentPattern(int patternId);
+    }
+
+    [ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUIAutomationElementArray
+    {
+        int Length { get; }
+        IUIAutomationElement GetElement(int index);
+    }
+
+    [ComImport, Guid("fb377fbe-8ea6-46d5-9c73-6499642d3059"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUIAutomationInvokePattern { void Invoke(); }
+
+    const int TreeScope_Descendants = 4;
+    const int UIA_ControlTypePropertyId = 30003, UIA_NamePropertyId = 30005, UIA_BoundingRectanglePropertyId = 30001, UIA_IsOffscreenPropertyId = 30022;
+    const int UIA_ButtonControlTypeId = 50000, UIA_InvokePatternId = 10000;
+
+    static readonly string[] AppProcs = { "Яндекс Музыка", "Yandex Music", "YandexMusic", "yandex-music" };
+    static bool loggedNames;
+
+    /// <summary>Окно Яндекс Музыки: приложение или вкладка браузера.</summary>
+    static IntPtr FindWindow()
+    {
+        foreach (var name in AppProcs)
+        {
+            foreach (var p in Process.GetProcessesByName(name))
+            {
+                IntPtr h = p.MainWindowHandle; p.Dispose();
+                if (h != IntPtr.Zero) return h;
+            }
+        }
+        IntPtr found = IntPtr.Zero;
+        Native.EnumWindows((h, l) =>
+        {
+            if (!Native.IsWindowVisible(h)) return true;
+            string t = Native.TitleOf(h);
+            if (t.Contains("Яндекс Музык", StringComparison.OrdinalIgnoreCase) || t.Contains("Yandex Music", StringComparison.OrdinalIgnoreCase)
+                || t.Contains("Яндекс.Музык", StringComparison.OrdinalIgnoreCase)) { found = h; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    static bool avail; static long availAt;
+    /// <summary>Открыта ли Яндекс Музыка (проверка не чаще раза в 5 секунд).</summary>
+    public static bool Available
+    {
+        get
+        {
+            long now = Environment.TickCount64;
+            if (now - availAt > 5000) { availAt = now; try { avail = FindWindow() != IntPtr.Zero; } catch { avail = false; } }
+            return avail;
+        }
+    }
+
+    static bool IsDislike(string n) => n.Contains("не нравится") || n.Contains("dislike") || n.Contains("не рекомендовать") || n.Contains("не показывать");
+    static bool IsLike(string n) => !IsDislike(n) && (n.Contains("нравится") || n.Contains("like") || n.Contains("в коллекцию") || n.Contains("из коллекции"));
+
+    /// <summary>Нажать «Нравится» (like = true) или «Не нравится» в плеере. Вызывать не из потока интерфейса.</summary>
+    public static string Rate(bool like)
+    {
+        IntPtr hwnd = FindWindow();
+        if (hwnd == IntPtr.Zero) return "Окно Яндекс Музыки не найдено — откройте приложение или вкладку";
+        try
+        {
+            var uia = (IUIAutomation)new CUIAutomation();
+            var root = uia.ElementFromHandle(hwnd);
+            var cond = uia.CreatePropertyCondition(UIA_ControlTypePropertyId, UIA_ButtonControlTypeId);
+            // браузер и Electron строят дерево доступности при первом запросе — даём им чуть-чуть времени
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                var all = root.FindAll(TreeScope_Descendants, cond);
+                IUIAutomationElement best = null; double bestY = double.MinValue;
+                var seen = new List<string>();
+                int n = all?.Length ?? 0;
+                for (int i = 0; i < n; i++)
+                {
+                    var el = all.GetElement(i);
+                    string name = (el.GetCurrentPropertyValue(UIA_NamePropertyId) as string ?? "").Trim().ToLowerInvariant();
+                    if (name.Length == 0) continue;
+                    if (name.Contains("рав") || name.Contains("like") || name.Contains("коллекц")) seen.Add(name);
+                    if (like ? !IsLike(name) : !IsDislike(name)) continue;
+                    if (el.GetCurrentPropertyValue(UIA_IsOffscreenPropertyId) is bool off && off) continue;
+                    // в плеере кнопка ниже всех (панель плеера внизу окна)
+                    double y = el.GetCurrentPropertyValue(UIA_BoundingRectanglePropertyId) is double[] r && r.Length >= 4 ? r[1] : 0;
+                    if (y > bestY) { bestY = y; best = el; }
+                }
+                if (!loggedNames && seen.Count > 0) { loggedNames = true; Log.Write("яндекс музыка: кнопки — " + string.Join(" | ", seen.Distinct().Take(20))); }
+                if (best != null)
+                {
+                    var inv = best.GetCurrentPattern(UIA_InvokePatternId) as IUIAutomationInvokePattern;
+                    if (inv == null) return "Кнопка найдена, но не нажимается";
+                    inv.Invoke();
+                    return like ? "Нравится ♥" : "Не нравится — дальше";
+                }
+                Thread.Sleep(350);
+            }
+            Log.Write($"яндекс музыка: кнопка «{(like ? "Нравится" : "Не нравится")}» не найдена");
+            return like ? "Кнопка «Нравится» не найдена" : "Кнопка «Не нравится» не найдена (она есть только в Моей волне)";
+        }
+        catch (Exception ex) { Log.Write("яндекс музыка: " + ex.Message); return "Не получилось: " + ex.Message; }
+    }
+}
+
+/// <summary>Мышь и клавиатура с телефона: тачпад, ввод текста, клавиши для презентаций.</summary>
+public static class RemoteInput
+{
+    [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Explicit)] struct InputUnion { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+    [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public InputUnion u; }
+    [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+
+    static void Send(params INPUT[] inputs) => SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+    static INPUT Mouse(uint flags, int dx = 0, int dy = 0, int data = 0) => new() { type = 0, u = new InputUnion { mi = new MOUSEINPUT { dx = dx, dy = dy, dwFlags = flags, mouseData = unchecked((uint)data) } } };
+    static INPUT Key(ushort vk, bool up, bool unicode = false, ushort scan = 0) => new()
+    { type = 1, u = new InputUnion { ki = new KEYBDINPUT { wVk = unicode ? (ushort)0 : vk, wScan = scan, dwFlags = (up ? 2u : 0u) | (unicode ? 4u : 0u) } } };
+
+    public static void Move(int dx, int dy) => Send(Mouse(0x0001, Math.Clamp(dx, -400, 400), Math.Clamp(dy, -400, 400)));
+    public static void Click(bool right) => Send(Mouse(right ? 0x0008u : 0x0002u), Mouse(right ? 0x0010u : 0x0004u));
+    public static void Scroll(int notches) => Send(Mouse(0x0800, data: Math.Clamp(notches, -10, 10) * 120));
+
+    public static void Type(string text)
+    {
+        var list = new List<INPUT>();
+        foreach (char ch in text.Replace("\r\n", "\n"))
+        {
+            if (ch == '\n') { list.Add(Key(0x0D, false)); list.Add(Key(0x0D, true)); continue; }
+            list.Add(Key(0, false, true, ch)); list.Add(Key(0, true, true, ch));
+        }
+        if (list.Count > 0) Send(list.ToArray());
+    }
+
+    static readonly Dictionary<string, ushort[]> Keys = new()
+    {
+        ["enter"] = new ushort[] { 0x0D }, ["backspace"] = new ushort[] { 0x08 }, ["esc"] = new ushort[] { 0x1B }, ["tab"] = new ushort[] { 0x09 },
+        ["space"] = new ushort[] { 0x20 }, ["left"] = new ushort[] { 0x25 }, ["up"] = new ushort[] { 0x26 }, ["right"] = new ushort[] { 0x27 },
+        ["down"] = new ushort[] { 0x28 }, ["f5"] = new ushort[] { 0x74 }, ["shiftf5"] = new ushort[] { 0x10, 0x74 }, ["f11"] = new ushort[] { 0x7A },
+        ["win"] = new ushort[] { 0x5B }, ["altf4"] = new ushort[] { 0x12, 0x73 }, ["alttab"] = new ushort[] { 0x12, 0x09 }, ["desktop"] = new ushort[] { 0x5B, 0x44 },
+        ["pgup"] = new ushort[] { 0x21 }, ["pgdn"] = new ushort[] { 0x22 }, ["b"] = new ushort[] { 0x42 }, ["copy"] = new ushort[] { 0x11, 0x43 }, ["paste"] = new ushort[] { 0x11, 0x56 },
+    };
+
+    public static bool Press(string name)
+    {
+        if (!Keys.TryGetValue(name, out var ks)) return false;
+        var list = new List<INPUT>();
+        foreach (var k in ks) list.Add(Key(k, false));
+        for (int i = ks.Length - 1; i >= 0; i--) list.Add(Key(ks[i], true));
+        Send(list.ToArray());
+        return true;
+    }
+}
