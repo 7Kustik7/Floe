@@ -71,6 +71,23 @@ public abstract class ModuleBase : IModule
 // ============================================================================
 public sealed class MusicModule : ModuleBase
 {
+    string likedKey = "";
+    bool rating;
+    void Rate(bool like, string key)
+    {
+        if (rating) return;
+        rating = true;
+        Task.Run(() => YandexMusic.Rate(like)).ContinueWith(tk => AppHost.Dq.TryEnqueue(() =>
+        {
+            rating = false;
+            string res = tk.IsCompletedSuccessfully ? tk.Result : "Не получилось";
+            bool ok = res.StartsWith("Нравится") || res.StartsWith("Не нравится —");
+            if (ok && like) likedKey = key;
+            Host.ShowPeek(like ? "\uEB52" : "\uE8E0", L.T("Яндекс Музыка"), L.T(res), like ? new SKColor(255, 80, 100) : Themes.Accent, -1, null, 2000);
+            Host.Kick();
+        }));
+    }
+
     public override string Id => "music";
     public override string Glyph => "";
     public override string Name => "Сейчас играет";
@@ -199,6 +216,17 @@ public sealed class MusicModule : ModuleBase
         ui.IconButton(c, "lyrbtn", R(rx, ry + 1, 28, 28), "", 13, lyricsOpen ? (t.Light ? SKColors.White : SKColors.Black) : t.Text, lyricsOpen ? t.Text : t.Card, () => { lyricsOpen = !lyricsOpen; if (lyricsOpen) LoadLyrics(); });
         rx += 34;
         ui.IconButton(c, "out", R(rx, ry + 1, 28, 28), "", 13, devices ? Themes.Accent : t.Text, devices ? t.CardHover : t.Card, () => { devices = !devices; A.Refresh(true); });
+        // лайк и дизлайк — для Яндекс Музыки (приложение или вкладка браузера)
+        if (YandexMusic.Available && rx + 34 + 62 < x + w - 54)
+        {
+            rx += 34;
+            string key = M.Artist + "|" + M.Title;
+            bool liked = likedKey == key;
+            var heart = new SKColor(255, 80, 100);
+            ui.IconButton(c, "ymlike", R(rx, ry + 1, 28, 28), liked ? "\uEB52" : "\uEB51", 13, liked ? heart : t.Text, liked ? heart.WithAlpha(50) : t.Card, () => Rate(true, key));
+            rx += 34;
+            ui.IconButton(c, "ymdis", R(rx, ry + 1, 28, 28), "\uE8E0", 13, t.Text, t.Card, () => Rate(false, key));
+        }
         var left = dur - pos; if (left < TimeSpan.Zero) left = TimeSpan.Zero;
         Gfx.Text(c, "-" + Fmt(left), R(x + w - 48, ry, 48, 30), 12, t.Dim, false, Align.Right);
         Pop(c);
