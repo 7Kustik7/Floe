@@ -285,6 +285,16 @@ public sealed class PhoneServer
                     else res = await OnUi(() => Command(cmd ?? "", v ?? "", w ?? "", text));
                     await Send(ns, 200, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(res ?? "ok"));
                     break;
+                case "/api/stream":
+                {
+                    int.TryParse(q.GetValueOrDefault("fps", "10"), out int fps);
+                    int.TryParse(q.GetValueOrDefault("w", "1280"), out int sw);
+                    int.TryParse(q.GetValueOrDefault("q", "60"), out int qq);
+                    var mon = AppHost.Island?.Monitor ?? Monitors.Pick(-1);
+                    client.SendTimeout = 15000;
+                    await ScreenStream.Serve(ns, mon.Bounds, fps, sw, qq);
+                    break;
+                }
                 case "/api/screen":
                     var jpg = await OnUi(ScreenJpeg);
                     if (jpg == null) await Send(ns, 404, "text/plain", Array.Empty<byte>());
@@ -425,6 +435,10 @@ public sealed class PhoneServer
             case "scroll": RemoteInput.Scroll(iv); break;
             case "key": if (!RemoteInput.Press(v)) return "unknown key"; break;
             case "type": if (text.Length > 0) RemoteInput.Type(text); break;
+            // касание по трансляции экрана: v, w — координаты от 0 до 10000
+            case "tap": ScreenStream.TapAt((AppHost.Island?.Monitor ?? Monitors.Pick(-1)).Bounds, iv / 10000.0, iw / 10000.0, false); break;
+            case "rtap": ScreenStream.TapAt((AppHost.Island?.Monitor ?? Monitors.Pick(-1)).Bounds, iv / 10000.0, iw / 10000.0, true); break;
+            case "point": ScreenStream.PointAt((AppHost.Island?.Monitor ?? Monitors.Pick(-1)).Bounds, iv / 10000.0, iw / 10000.0); break;
             // буфер, ссылки
             case "clip":
                 if (text.Length > 0)
@@ -548,6 +562,22 @@ nav button b{font-size:20px;font-weight:400}nav button.sel{color:#fff}
  </div>
 </div>
 
+<div class="tab" id="t3">
+ <div id="lv" style="position:relative;background:#000;border-radius:16px;overflow:hidden;touch-action:none">
+  <img id="live" alt="" style="width:100%;display:block;min-height:180px;visibility:hidden">
+  <div id="lvhint" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#6a6a72;font-size:13px">[[Подключаюсь к экрану…]]</div>
+ </div>
+ <div class="card" style="margin-top:12px">
+  <div class="lbl"><span>[[Качество]]</span></div>
+  <div class="chips" id="qs"><button data-q="0">[[Экономно]]</button><button data-q="1" class="sel">[[Обычно]]</button><button data-q="2">[[Плавно]]</button><button data-q="3">[[Чётко]]</button></div>
+ </div>
+ <div class="card grid">
+  <button id="tch" onclick="touchMode=!touchMode;this.classList.toggle('lk',touchMode);toast(touchMode?{{Касание по картинке — щелчок, удержание — правая кнопка}}:{{Управление касанием выключено}})">&#x1F446; <span>[[Управлять касанием]]</span></button>
+  <button onclick="full()">&#x26F6; <span>[[На весь экран]]</span></button>
+ </div>
+ <div class="lbl" style="margin:0 6px">[[Показывается монитор, на котором островок. Чем выше качество, тем больше нужен Wi-Fi.]]</div>
+</div>
+
 <div class="tab" id="t2">
  <div class="card"><div class="stat"><div><b id="cpu">—</b><span>CPU</span></div><div><b id="ram">—</b><span>RAM</span></div><div id="batw"><b id="bat">—</b><span>[[Батарея]]</span></div></div></div>
  <div class="card"><div class="lbl"><span>[[Яркость]]</span><b id="bv"></b></div><input id="bright" type="range" min="0" max="100" value="70" oninput="bright(this.value)"></div>
@@ -571,7 +601,7 @@ nav button b{font-size:20px;font-weight:400}nav button.sel{color:#fff}
  </div>
 </div>
 
-<nav><button class="sel" onclick="tab(0)"><b>&#x266B;</b>[[Музыка]]</button><button onclick="tab(1)"><b>&#x1F5B1;</b>[[Пульт]]</button><button onclick="tab(2)"><b>&#x1F4BB;</b>[[Компьютер]]</button></nav>
+<nav><button class="sel" onclick="tab(0)"><b>&#x266B;</b>[[Музыка]]</button><button onclick="tab(1)"><b>&#x1F5B1;</b>[[Пульт]]</button><button onclick="tab(3)"><b>&#x1F4FA;</b>[[Экран]]</button><button onclick="tab(2)"><b>&#x1F4BB;</b>[[Компьютер]]</button></nav>
 <div id="toast"></div>
 <script>
 const K=new URLSearchParams(location.search).get('k');let S=null,cv=-1,vt=0,bt=0,last=Date.now(),seeking=false;
@@ -580,7 +610,21 @@ const f=s=>{s=Math.max(0,Math.floor(s));return Math.floor(s/60)+':'+String(s%60)
 function q(c,v,w){return '/api/cmd?k='+K+'&c='+c+(v!=null?'&v='+encodeURIComponent(v):'')+(w!=null?'&w='+w:'')}
 async function cmd(c,v,body,w){try{const r=await fetch(q(c,v,w),{method:body!=null?'POST':'GET',body});setTimeout(poll,150);return await r.text()}catch(e){}}
 function toast(t){const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(e._t);e._t=setTimeout(()=>e.style.opacity=0,2200)}
-function tab(i){document.querySelectorAll('.tab').forEach((t,j)=>t.classList.toggle('show',j==i));document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('sel',j==i));try{localStorage.setItem('floeTab',i)}catch(e){}}
+const NAV=[0,1,3,2];
+function tab(i){document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('show',t.id=='t'+i));document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('sel',NAV[j]==i));try{localStorage.setItem('floeTab',i)}catch(e){}live(i==3)}
+// трансляция экрана
+const QS=[ [5,960,50],[10,1280,60],[15,1280,60],[8,1920,75] ];let qi=1,touchMode=false,living=false;
+function live(on){const im=$('live');living=on&&!document.hidden;if(living){const c=QS[qi];$('lvhint').style.display='flex';im.style.visibility='hidden';im.onload=()=>{$('lvhint').style.display='none';im.style.visibility='visible'};im.src='/api/stream?k='+K+'&fps='+c[0]+'&w='+c[1]+'&q='+c[2]+'&t='+Date.now()}else{im.style.visibility='hidden';im.removeAttribute('src')}}
+document.addEventListener('visibilitychange',()=>{const t=document.querySelector('.tab.show');live(t&&t.id=='t3')});
+function full(){const e=$('lv');(e.requestFullscreen||e.webkitRequestFullscreen||function(){}).call(e);try{screen.orientation.lock('landscape')}catch(x){}}
+document.querySelectorAll('#qs button').forEach(b=>b.onclick=()=>{qi=+b.dataset.q;document.querySelectorAll('#qs button').forEach(x=>x.classList.toggle('sel',x==b));live(true)});
+(function(){const lv=$('lv');let t0=0,lt=null,moved=false,sx=0,sy=0,last=0;
+ const pos=t=>{const r=$('live').getBoundingClientRect();return[Math.round(10000*(t.clientX-r.left)/r.width),Math.round(10000*(t.clientY-r.top)/r.height)]};
+ lv.addEventListener('touchstart',e=>{if(!touchMode)return;e.preventDefault();const t=e.touches[0];sx=t.clientX;sy=t.clientY;moved=false;t0=Date.now();
+  lt=setTimeout(()=>{const p=pos(t);cmd('rtap',p[0],null,p[1]);lt=null;moved=true;toast({{Правая кнопка}})},600)},{passive:false});
+ lv.addEventListener('touchmove',e=>{if(!touchMode)return;e.preventDefault();const t=e.touches[0];if(Math.abs(t.clientX-sx)+Math.abs(t.clientY-sy)>8){moved=true;if(lt){clearTimeout(lt);lt=null}}
+  if(moved&&Date.now()-last>60){last=Date.now();const p=pos(t);fetch(q('point',p[0],p[1]))}},{passive:false});
+ lv.addEventListener('touchend',e=>{if(!touchMode)return;e.preventDefault();if(lt){clearTimeout(lt);lt=null;if(!moved){const p=pos(e.changedTouches[0]);cmd('tap',p[0],null,p[1])}}},{passive:false});})();
 function vol(v){$('vv').textContent=v+'%';clearTimeout(vt);vt=setTimeout(()=>cmd('vol',v),120)}
 function bright(v){$('bv').textContent=v+'%';clearTimeout(bt);bt=setTimeout(()=>cmd('bright',v),200)}
 function doSeek(p){seeking=false;if(S&&S.dur>0)cmd('seek',(S.dur*p/100).toFixed(1))}

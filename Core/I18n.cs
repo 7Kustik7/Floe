@@ -812,5 +812,17 @@ public static class L
         ["Пульт для телефона по Wi-Fi: музыка с лайками для Яндекс Музыки, громкость и колонки, тачпад и клавиатура, кнопки для презентаций, яркость, снимок экрана, ссылки, буфер обмена, сон и выключение. Ничего ставить не нужно — откройте ссылку или наведите камеру на QR. Телефон и компьютер должны быть в одной сети."] = ("A Wi-Fi phone remote: music with Yandex Music likes, volume and speakers, touchpad and keyboard, presentation buttons, brightness, screenshot, links, clipboard, sleep and shutdown. Nothing to install — open the link or scan the QR. Phone and PC must be on the same network.", "Telefon uchun Wi-Fi pult: Yandex Musiqa layklari bilan musiqa, ovoz va karnaylar, sensorli panel va klaviatura, taqdimot tugmalari, yorqinlik, skrinshot, havolalar, bufer, uyqu va o'chirish. Hech narsa o'rnatish shart emas — havolani oching yoki QR'ni skanerlang. Telefon va kompyuter bitta tarmoqda bo'lishi kerak."),
         ["Сон, выключение и блокировка с телефона"] = ("Sleep, shutdown and lock from phone", "Telefondan uyqu, o'chirish va qulflash"),
         ["Кнопки «Заблокировать», «Выключить экран», «Сон», «Перезагрузка» и «Выключить» в пульте"] = ("“Lock”, “Screen off”, “Sleep”, “Restart” and “Shut down” buttons in the remote", "Pultdagi «Qulflash», «Ekranni o'chirish», «Uyqu», «Qayta yuklash» va «O'chirish» tugmalari"),
+        ["Подключаюсь к экрану…"] = ("Connecting to the screen…", "Ekranga ulanmoqda…"),
+        ["Качество"] = ("Quality", "Sifat"),
+        ["Экономно"] = ("Saver", "Tejamkor"),
+        ["Обычно"] = ("Normal", "Oddiy"),
+        ["Плавно"] = ("Smooth", "Silliq"),
+        ["Чётко"] = ("Sharp", "Aniq"),
+        ["Касание по картинке — щелчок, удержание — правая кнопка"] = ("Tap the picture to click, hold for right click", "Rasmga tegish — bosish, ushlab turish — o'ng tugma"),
+        ["Управление касанием выключено"] = ("Touch control off", "Teginish bilan boshqarish o'chirildi"),
+        ["Управлять касанием"] = ("Touch control", "Teginish bilan boshqarish"),
+        ["На весь экран"] = ("Fullscreen", "To'liq ekran"),
+        ["Показывается монитор, на котором островок. Чем выше качество, тем больше нужен Wi-Fi."] = ("Shows the monitor with the island. Higher quality needs better Wi-Fi.", "Orolcha turgan monitor ko'rsatiladi. Sifat qanchalik yuqori bo'lsa, Wi-Fi shunchalik yaxshi bo'lishi kerak."),
+        ["Экран"] = ("Screen", "Ekran"),
     };
 }
