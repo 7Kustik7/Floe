@@ -12,9 +12,10 @@ namespace MyNotch;
 /// <summary>Связывает всё вместе: сервисы, окна, горячие клавиши, трей, сон в играх, сторож.</summary>
 public static class AppHost
 {
-    public const string Version = "4.35";
+    public const string Version = "4.36";
     public static readonly string[] WhatsNew =
     {
+        "4.36: режимы Джарвиса («режим игры»), английский, «Не беспокоить», лёгкое слово через Porcupine, страница «Диагностика» и отчёт одной кнопкой, готовые сборки через GitHub.",
         "4.35: Floe ест меньше памяти — распознавание отдыхает в тишине, лишний распознаватель убран; «Только клавиша» — лёгкий режим без модели речи в памяти.",
         "4.34: команды без «Джарвис» заработали и их стало больше: прошлый трек, заново, перемотай, на полную, перемешай, что играет; Джарвис не принимает слова песен и титры за просьбы.",
         "4.33: перемотка трека — потяните полоску (видно время) или крутите колёсико; голосом: «перемотай вперёд на 30 секунд», «с начала».",
@@ -278,7 +279,7 @@ public static class AppHost
     public static void Notify(string glyph, string title, string sub, SKColor color, bool quiet = false)
     {
         Alerts.Add(new AlertItem { Glyph = glyph, Title = title, Text = sub ?? "" });
-        if (!quiet) Island.ShowPeek(glyph, title, sub, color);
+        if (!quiet && !Store.S.DoNotDisturb) Island.ShowPeek(glyph, title, sub, color);   // «Не беспокоить» — только в журнал
     }
 
     // ----- показ громкости, когда её меняют клавишами клавиатуры или в другой программе -----
@@ -343,6 +344,9 @@ public static class AppHost
                 case 6: Island.Expand(true); break;                 // «показать» из превью
                 case 7: Launcher.EnsureIndex(true); break;          // обновить список программ
                 case 9: Store.ReloadIfExternal(); Jarvis?.Apply(); Jarvis?.Listen(); break;   // «Проверить Джарвиса» из Floe Studio
+                case 10: Diagnostics.WriteStatus(); break;                                   // страница «Диагностика» в Floe Studio
+                case 11: Store.ReloadIfExternal(); Jarvis?.Say(L.T("Голос работает. Я на связи."), false); break;   // «Проверить голос»
+                case 12: Store.ReloadIfExternal(); Scenarios.RunByName(Store.S.ScenarioTest); break;               // «Запустить» сценарий из Floe Studio
                 case 8:                                             // проверка микрофона из Notchpic
                 {
                     string d = CallMonitor.Diagnose();

@@ -366,7 +366,7 @@ public sealed class AlertCenter
                 }
                 catch { }
                 if (Store.S.ExcludedApps.Any(x => x.Length > 0 && app.Contains(x, StringComparison.OrdinalIgnoreCase))) continue;
-                if (Store.S.ToastsOnIsland)
+                if (Store.S.ToastsOnIsland && !Store.S.DoNotDisturb)
                 {
                     string pt = string.IsNullOrEmpty(title) ? app : title, pb = string.IsNullOrEmpty(title) ? body : (app.Length > 0 ? app + " · " + body : body);
                     if (StreamMode.Active && Store.S.StreamHideToasts) { pt = app.Length > 0 ? app : "Уведомление"; pb = "Текст скрыт на время стрима"; }

@@ -24,6 +24,9 @@ public sealed class Jarvis
     public event Action Changed;
 
     readonly MicRecorder mic = new();
+    public bool MicRunning => mic.Running;
+    public string MicError => mic.Error ?? "";
+    public string WakeEngine { get; private set; } = "";
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(15) };
     readonly List<(string role, string text)> history = new();
 
@@ -65,6 +68,39 @@ public sealed class Jarvis
         bool needMic = s.JarvisWake == 0;   // для слова нужен постоянный микрофон; по клавише — только на время фразы
         if (needMic) EnsureMic();
         else if (!capturing && mic.Running) { mic.Stop(); }
+        // лёгкое слово «Джарвис» через Porcupine (Picovoice): нужен бесплатный AccessKey, памяти — пара мегабайт
+        string pvk = s.WakeEngineKey?.Trim() ?? "";
+        if (s.JarvisWake == 0 && pvk.Length > 0)
+        {
+            if (pv == null || pvKey != pvk)
+            {
+                try { pv?.Dispose(); } catch { }
+                pv = null; pvKey = pvk; pvFill = 0;
+                try
+                {
+                    pv = Pv.Porcupine.FromBuiltInKeywords(pvk, new List<Pv.BuiltInKeyword> { Pv.BuiltInKeyword.JARVIS });
+                    pvBuf = new short[pv.FrameLength];
+                    PvError = "";
+                    Log.Write("джарвис: слово «Джарвис» слушает Porcupine");
+                }
+                catch (Exception ex) { pv = null; PvError = ex.Message; Log.Write("джарвис: Porcupine не запустился — " + ex.Message); }
+            }
+            if (pv != null)
+            {
+                StopWake();
+                WakeEngine = "Porcupine"; WakeInfo = "Porcupine (лёгкий режим)";
+                if (HasBrain)
+                {
+                    // фразу распознаёт облако — большая модель речи в памяти не нужна
+                    if (VoskEngine.Ready) { lock (gate) { try { vrec?.Dispose(); } catch { } vrec = null; } VoskEngine.Unload(); Power.Trim(); }
+                    return;
+                }
+                _ = VoskEngine.EnsureAsync();   // без ключа ИИ фразу распознаём на компьютере
+                return;
+            }
+        }
+        else if (pv != null) { try { pv.Dispose(); } catch { } pv = null; pvKey = null; WakeEngine = ""; }
+
         // лёгкий режим: зовут только клавишей и есть ключ ИИ — модель речи в памяти не держим (~100+ МБ),
         // фразу распознаёт облако, а быстрые команды всё равно выполняются без ИИ
         if (s.JarvisWake == 1 && HasBrain)
@@ -78,6 +114,7 @@ public sealed class Jarvis
         {
             if (!VoskEngine.Ready || !Store.S.Jarvis) return;
             if (vrec == null) { vrec = VoskEngine.NewRecognizer(); }
+            if (pv != null) return;
             if (Store.S.JarvisWake == 0) { StopWake(); WakeInfo = "на компьютере (Vosk)"; Log.Write("джарвис: слово «Джарвис» слушаю на компьютере, без интернета"); }
         }));
         if (s.JarvisWake == 0) { if (vrec == null) _ = StartWake(); } else StopWake();
@@ -174,6 +211,7 @@ public sealed class Jarvis
         lock (gate)
         {
             ring.Enqueue(pcm); while (ring.Count > 6) ring.Dequeue();
+            if (pv != null && Store.S.JarvisWake == 0 && !capturing) { PvFrame(pcm); return; }
             if (vrec != null && Store.S.JarvisWake == 0 && !capturing)
             {
                 // экономия: в тишине распознавание не крутим — память и процессор не тратятся
@@ -293,6 +331,28 @@ public sealed class Jarvis
     }
 
     DateTime lastNoName;
+
+    // ---------------------------------------------------------------- Porcupine
+    Pv.Porcupine pv;
+    string pvKey;
+    short[] pvBuf;
+    int pvFill;
+    public string PvError { get; private set; } = "";
+
+    void PvFrame(byte[] pcm)
+    {
+        if (following) return;     // во время «продолжения» слушает обычная запись фразы
+        for (int i = 0; i + 1 < pcm.Length; i += 2)
+        {
+            pvBuf[pvFill++] = (short)(pcm[i] | (pcm[i + 1] << 8));
+            if (pvFill < pvBuf.Length) continue;
+            pvFill = 0;
+            int k;
+            try { k = pv.Process(pvBuf); } catch { return; }
+            if (k >= 0 && State == JState.Idle && AppHost.Calls?.Active != true)
+                AppHost.Dq?.TryEnqueue(() => Listen(true));
+        }
+    }
     int quietMs;
     bool voskPaused, lastFinal;
     DateTime vrecBorn = DateTime.Now;
@@ -596,6 +656,19 @@ public sealed class Jarvis
         foreach (var a in acts.EnumerateArray())
         {
             string d = a.TryGetProperty("do", out var dv) ? dv.GetString() ?? "" : "";
+            if (d == "scenario")
+            {
+                var sc = Scenarios.ByName(a.TryGetProperty("name", out var nv) ? nv.GetString() ?? "" : "");
+                say = sc == null ? "Такого режима нет — добавьте его в Floe Studio → Джарвис → Сценарии" : await RunScenario(sc, false);
+                continue;
+            }
+            if (d == "scenario_create")
+            {
+                string nm = a.TryGetProperty("name", out var n2) ? n2.GetString() ?? "" : "";
+                string st = a.TryGetProperty("steps", out var s2) ? s2.GetString() ?? "" : "";
+                say = await OnUi(() => Scenarios.CreateFromVoice(nm, st));
+                continue;
+            }
             if (!HandsActs.Contains(d)) { ui.Add(a); continue; }
             try
             {
@@ -605,6 +678,35 @@ public sealed class Jarvis
             catch (Exception ex) { Log.Write("джарвис: " + d + " — " + ex.Message); say = "Не получилось: " + ex.Message; }
         }
         if (ui.Count > 0) AppHost.Dq?.TryEnqueue(() => { foreach (var a in ui) Run(a); });
+        return say;
+    }
+
+    bool inScenario;
+
+    /// <summary>Выполнить сценарий: шаги — обычные быстрые команды, по очереди.</summary>
+    public async Task<string> RunScenario(Scenario sc, bool announce)
+    {
+        Log.Write("джарвис: режим «" + sc.Name + "»");
+        inScenario = true;
+        int done = 0;
+        try
+        {
+            foreach (var step in sc.Steps())
+            {
+                var w = Regex.Match(step, @"^(подожди|жди|wait)\s+(\d+)", RegexOptions.IgnoreCase);
+                if (w.Success) { await Task.Delay(Math.Clamp(int.Parse(w.Groups[2].Value), 1, 60) * 1000); continue; }
+                var r = await OnUi(() => LocalCommands.Match(step));
+                if (r == null || r.ActionsJson.Contains("\"scenario")) { Log.Write("джарвис: в режиме «" + sc.Name + "» не поняла шаг «" + step + "»"); continue; }
+                JsonElement acts;
+                using (var doc = JsonDocument.Parse(r.ActionsJson)) acts = doc.RootElement.Clone();
+                await Execute(acts, r.Say);
+                done++;
+                await Task.Delay(350);   // даём программам открыться по очереди
+            }
+        }
+        finally { inScenario = false; }
+        string say = $"Режим «{sc.Name}» включён";
+        if (announce) Done(say, "", follow: false);
         return say;
     }
 
@@ -638,7 +740,7 @@ public sealed class Jarvis
             {
                 string br = S("browser") is { Length: > 0 } b2 ? b2 : null;
                 var ps = PcControl.Profiles().Where(p => br == null || p.Browser.Contains(br, StringComparison.OrdinalIgnoreCase)).ToList();
-                if (Store.S.JarvisAskProfile && ps.Count > 1)
+                if (Store.S.JarvisAskProfile && !inScenario && ps.Count > 1)
                 {
                     pending = "browser"; pendingArg = br ?? ps[0].Browser; pendingUntil = DateTime.Now.AddSeconds(20);
                     return "Какой профиль? " + string.Join(", ", ps.Take(6).Select(p => p.Name));
@@ -648,7 +750,7 @@ public sealed class Jarvis
             case "steam_open":
             {
                 var accs = PcControl.SteamAccounts();
-                if (Store.S.JarvisAskProfile && accs.Count > 1)
+                if (Store.S.JarvisAskProfile && !inScenario && accs.Count > 1)
                 {
                     var cur = PcControl.SteamCurrent();
                     pending = "steam"; pendingArg = null; pendingUntil = DateTime.Now.AddSeconds(20);
@@ -721,6 +823,9 @@ public sealed class Jarvis
 - {"do":"click","name":"<надпись кнопки>"} — нажать кнопку, ссылку, вкладку или пункт меню в активном окне
 - {"do":"scroll","dir":1|-1} — листать вниз (1) или вверх (-1)
 - {"do":"key","keys":"enter|esc|tab|ctrl+t|ctrl+w|alt+left|alt+tab|f5|..."} — нажать клавиши
+- {"do":"dnd","on":true|false} — режим «Не беспокоить» (уведомления не всплывают)
+- {"do":"scenario","name":"<имя режима>"} — запустить режим (сценарий) из списка в блоке «Сейчас»
+- {"do":"scenario_create","name":"<имя>","steps":"команда; команда; ..."} — создать режим из простых команд (как их говорят Джарвису)
 Профили, аккаунты и найденные файлы — в блоке «Сейчас»; выбирай по смыслу и похожему звучанию (имя могли сказать по-русски: «томс» = «Toms»).
 Если делать ничего не нужно — "actions": [].
 """;
@@ -748,6 +853,8 @@ public sealed class Jarvis
             foreach (var g in prof.GroupBy(p => p.Browser)) sb.Append($"Профили {g.Key}: {string.Join(", ", g.Select(p => p.Name))}. ");
             var accs = PcControl.SteamAccounts();
             if (accs.Count > 0) sb.Append($"Аккаунты Steam: {string.Join(", ", accs.Select(a => a.Persona + " (" + a.Login + ")"))}. ");
+            if (Store.S.Scenarios?.Count > 0) sb.Append("Режимы: " + string.Join("; ", Store.S.Scenarios.Select(x => "«" + x.Name + "»: " + x.Commands))).Append(". ");
+            if (Store.S.DoNotDisturb) sb.Append("Включено «Не беспокоить». ");
             if (LastFound.Count > 0) sb.Append("Последний поиск файлов: " + string.Join("; ", LastFound.Select((f, i) => i + ") " + f.Name))).Append(". ");
             var btn = Task.Run(() => PcControl.ClickableNames(40));
             if (btn.Wait(600) && btn.Result.Count > 0) sb.Append("Можно нажать в активном окне: " + string.Join(", ", btn.Result.Select(n => "«" + n + "»"))).Append(". ");
@@ -780,7 +887,7 @@ public sealed class Jarvis
         if (!transcribeOnly)
             foreach (var (role, t) in history) contents.Add(new { role, parts = new object[] { new { text = t } } });
         var parts = new List<object>();
-        if (transcribeOnly) parts.Add(new { text = "Дословно запиши, что сказано в аудио. Верни JSON {\"heard\":\"...\"}. Если речи нет — пустую строку." });
+        if (transcribeOnly) parts.Add(new { text = "Дословно запиши, что сказано в аудио, на том языке, на котором говорят (обычно русский или английский). Верни JSON {\"heard\":\"...\"}. Если речи нет — пустую строку." });
         else parts.Add(new { text = Context() + (text != null ? "\nПользователь: " + text : "\nПользователь сказал (аудио ниже). Запиши его слова в heard и ответь.") });
         if (pcm != null) parts.Add(new { inline_data = new { mime_type = "audio/wav", data = Convert.ToBase64String(MicRecorder.Wav(pcm)) } });
         contents.Add(new { role = "user", parts });
@@ -843,7 +950,7 @@ public sealed class Jarvis
             form.Add(file, "file", "speech.wav");
             form.Add(new StringContent(model), "model");
             form.Add(new StringContent("json"), "response_format");
-            if (L.Lang == "ru") form.Add(new StringContent("ru"), "language");
+            if (L.Lang == "ru" && !Store.S.JarvisEnglish) form.Add(new StringContent("ru"), "language");   // иначе язык определяется сам — русский и английский
             form.Add(new StringContent("Джарвис, Floe, Chrome, Telegram, YouTube, Яндекс Музыка"), "prompt");
             var req = new HttpRequestMessage(HttpMethod.Post, "https://api.groq.com/openai/v1/audio/transcriptions") { Content = form };
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Key(1));
@@ -969,6 +1076,7 @@ public sealed class Jarvis
                     break;
                 }
                 case "type": { string t = S("text"); if (t.Length > 0) RemoteInput.Type(t); break; }
+                case "dnd": Store.S.DoNotDisturb = B("on", !Store.S.DoNotDisturb); Store.Save(); AppHost.Island?.Kick(); break;
             }
         }
         catch (Exception ex) { Log.Write("джарвис: действие — " + ex.Message); }
@@ -1014,7 +1122,9 @@ public sealed class Jarvis
         try
         {
             string vid = Store.S.JarvisVoice ?? "windows";
-            if (vid != "windows" && L.Lang != "en")
+            int lat = text.Count(ch => ch is >= 'A' and <= 'z'), cyr = text.Count(ch => ch is >= 'А' and <= 'я');
+            bool english = lat > cyr;                 // ответ по-английски — русский нейроголос его не прочтёт
+            if (vid != "windows" && L.Lang != "en" && !english)
             {
                 if (PiperVoice.Ready(vid))
                 {
@@ -1033,7 +1143,7 @@ public sealed class Jarvis
                 else _ = PiperVoice.EnsureAsync(vid);   // пока голос качается — говорим голосом Windows
             }
             synth ??= new Windows.Media.SpeechSynthesis.SpeechSynthesizer();
-            string want = L.Lang == "en" ? "en" : "ru";   // узбекского голоса в Windows нет — читает русский
+            string want = L.Lang == "en" || english ? "en" : "ru";   // узбекского голоса в Windows нет — читает русский
             var voices = Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices.Where(v => v.Language.StartsWith(want, StringComparison.OrdinalIgnoreCase)).ToList();
             var g = Store.S.JarvisMale ? Windows.Media.SpeechSynthesis.VoiceGender.Male : Windows.Media.SpeechSynthesis.VoiceGender.Female;
             var pick = voices.FirstOrDefault(v => v.Gender == g) ?? voices.FirstOrDefault();
@@ -1065,5 +1175,5 @@ public sealed class Jarvis
 
     void OnVoiceEnded(Windows.Media.Playback.MediaPlayer p, object o) { if (State == JState.Speaking) EndReply(); }
 
-    public void Shutdown() { StopWake(); mic.Stop(); try { voice?.Dispose(); } catch { } }
+    public void Shutdown() { StopWake(); mic.Stop(); try { pv?.Dispose(); } catch { } try { voice?.Dispose(); } catch { } }
 }

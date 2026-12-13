@@ -306,6 +306,7 @@ public sealed partial class MainWindow
             case "system": PageSystem(); break;
             case "keys": PageKeys(); break;
             case "about": PageAbout(); break;
+            case "diag": PageDiag(); break;
             case "access": PageAccess(); break;
             case "launch": PageLauncher(); break;
             case "snap": PageSnap(); break;

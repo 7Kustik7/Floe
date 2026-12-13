@@ -52,6 +52,88 @@ public static class LocalCommands
         _ => "Chrome",
     };
 
+    static Result English(string t)
+    {
+        Match m;
+        t = Regex.Replace(t, @"^(hey |ok |okay )?(jarvis )?(please |can you |could you )?", "", O).Trim();
+        t = Regex.Replace(t, @" please$", "", O);
+        if (t.Length == 0) return null;
+        if (Regex.IsMatch(t, @"^(next|skip)( track| song| one)?$|^play (the )?next( track| song)?$", O)) return R("Next track", new { @do = "media", cmd = "next" });
+        if (Regex.IsMatch(t, @"^(previous|prev|go back|back|last)( track| song| one)?$|^play (the )?previous( track| song)?$", O)) return R("Previous track", new { @do = "media", cmd = "prev" });
+        if (Regex.IsMatch(t, @"^(pause|stop)( the)?( music| song| playback)?$", O)) return R("Paused", new { @do = "media", cmd = "pause" });
+        if (Regex.IsMatch(t, @"^(play|resume|continue|unpause)( the)?( music| song| playback)?$", O)) return R("Playing", new { @do = "media", cmd = "play" });
+        if (Regex.IsMatch(t, @"^(like|i like)( this| it)?( song| track)?$|^(add to )?favorites$", O)) return R("Liked", new { @do = "media", cmd = "like" });
+        if (Regex.IsMatch(t, @"^(dislike|i dont like)( this| it)?( song| track)?$", O)) return R("Disliked", new { @do = "media", cmd = "dislike" });
+        if (Regex.IsMatch(t, @"^shuffle( on| off)?$", O)) return R("Shuffle", new { @do = "media", cmd = "shuffle" });
+        if (Regex.IsMatch(t, @"^(repeat|loop)( on| off| this)?$", O)) return R("Repeat mode", new { @do = "media", cmd = "repeat" });
+        if (Regex.IsMatch(t, @"^(restart|start over|from the (beginning|start)|play it again)$", O)) return R("From the start", new { @do = "media", cmd = "seek", to = 0 });
+        if ((m = Regex.Match(t, @"^(fast forward|skip ahead|forward|rewind|go back|skip back)( by)?( (\d+) (seconds?|minutes?))?$", O)).Success)
+        {
+            bool back = m.Groups[1].Value is "rewind" or "go back" or "skip back";
+            int secs = m.Groups[4].Success ? int.Parse(m.Groups[4].Value) * (m.Groups[5].Value.StartsWith("min") ? 60 : 1) : 10;
+            return R(back ? $"Back {secs} seconds" : $"Forward {secs} seconds", new { @do = "media", cmd = "seek", delta = back ? -secs : secs });
+        }
+        if (Regex.IsMatch(t, @"^(whats|what is) (playing|this song)|^what song is (this|playing)$", O))
+        {
+            var md = AppHost.Media;
+            return md.HasSession && !string.IsNullOrEmpty(md.Title) ? R($"Now playing {md.Title} by {md.Artist}") : R("Nothing is playing");
+        }
+        if (Regex.IsMatch(t, @"^(volume up|louder|turn it up|turn up the volume|increase (the )?volume)$", O)) return R("Louder", new { @do = "volume", delta = 15 });
+        if (Regex.IsMatch(t, @"^(volume down|quieter|turn it down|turn down the volume|decrease (the )?volume|lower (the )?volume)$", O)) return R("Quieter", new { @do = "volume", delta = -15 });
+        if ((m = Regex.Match(t, @"^(set )?(the )?volume( to| at)? (\d+)( percent|%)?$", O)).Success) { int v = Math.Clamp(int.Parse(m.Groups[4].Value), 0, 100); return R($"Volume {v}%", new { @do = "volume", level = v }); }
+        if (Regex.IsMatch(t, @"^(max volume|full volume|volume max)$", O)) return R("Volume 100%", new { @do = "volume", level = 100 });
+        if (Regex.IsMatch(t, @"^(mute|mute (the )?sound|silence)$", O)) return R("Muted", new { @do = "mute", on = true });
+        if (Regex.IsMatch(t, @"^(unmute|unmute (the )?sound|sound on)$", O)) return R("Sound on", new { @do = "mute", on = false });
+        if (Regex.IsMatch(t, @"^(mute|turn off) (the )?mic(rophone)?$", O)) return R("Microphone off", new { @do = "mic", on = false });
+        if (Regex.IsMatch(t, @"^(unmute|turn on) (the )?mic(rophone)?$", O)) return R("Microphone on", new { @do = "mic", on = true });
+        if ((m = Regex.Match(t, @"^(set )?(the )?brightness( to| at)? (\d+)( percent|%)?$", O)).Success) { int b = Math.Clamp(int.Parse(m.Groups[4].Value), 0, 100); return R($"Brightness {b}%", new { @do = "brightness", level = b }); }
+        if (Regex.IsMatch(t, @"^(whats the time|what time is it|what is the time|time)$", O)) return R("It's " + DateTime.Now.ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture));
+        if (Regex.IsMatch(t, @"^(whats the date|what is the date|what day is it|whats today|what is today)$", O)) return R("Today is " + DateTime.Now.ToString("dddd, MMMM d", System.Globalization.CultureInfo.InvariantCulture));
+        if ((m = Regex.Match(t, @"^(set (a )?)?timer( for)? (\d+) (seconds?|minutes?|hours?)$", O)).Success)
+        {
+            int n = int.Parse(m.Groups[4].Value); string u = m.Groups[5].Value;
+            int minutes = u.StartsWith("hour") ? n * 60 : u.StartsWith("sec") ? Math.Max(1, (int)Math.Ceiling(n / 60.0)) : n;
+            return R($"Timer for {minutes} min", new { @do = "timer", minutes, label = "" });
+        }
+        if (Regex.IsMatch(t, @"^(take a )?screenshot$", O)) return R("Select an area", new { @do = "screenshot" });
+        if (Regex.IsMatch(t, @"^lock( the)?( computer| pc| screen)?$", O)) return R("Locking", new { @do = "lock" });
+        if (Regex.IsMatch(t, @"^(show (the )?desktop|minimize (all|everything))$", O)) return R("Done", new { @do = "desktop" });
+        if (Regex.IsMatch(t, @"^close (this |the )?window$", O)) return R("Closing", new { @do = "close_window" });
+        if (Regex.IsMatch(t, @"^(new tab|open (a )?new tab)$", O)) return R("New tab", new { @do = "key", keys = "ctrl+t" });
+        if (Regex.IsMatch(t, @"^close (this |the )?tab$", O)) return R("Closing tab", new { @do = "key", keys = "ctrl+w" });
+        if ((m = Regex.Match(t, @"^scroll (down|up)$", O)).Success) return R("", new { @do = "scroll", dir = m.Groups[1].Value == "up" ? -1 : 1 });
+        if (Regex.IsMatch(t, @"^(press )?enter$", O)) return R("", new { @do = "key", keys = "enter" });
+        if ((m = Regex.Match(t, @"^(click|press|tap)( on)?( the)? (.+?)( button)?$", O)).Success) return R("", new { @do = "click", name = m.Groups[4].Value });
+        if ((m = Regex.Match(t, @"^(type|write) (.+)$", O)).Success) return R("", new { @do = "type", text = m.Groups[2].Value });
+        if ((m = Regex.Match(t, @"^(search|google)( for)? (.+?)( on youtube)?$", O)).Success)
+            return m.Groups[4].Success ? R("Searching YouTube", new { @do = "youtube", query = m.Groups[3].Value }) : R("Searching", new { @do = "search", query = m.Groups[3].Value });
+        if ((m = Regex.Match(t, @"^(play|find) (.+) on youtube$", O)).Success) return R("Searching YouTube", new { @do = "youtube", query = m.Groups[2].Value });
+        if ((m = Regex.Match(t, @"^find (my )?(file|folder|document) (.+)$", O)).Success) return R("", new { @do = "find", query = m.Groups[3].Value });
+        if ((m = Regex.Match(t, @"^(open|show)( my| the)? (downloads|documents|desktop|pictures|photos|videos|music|recycle bin|this pc|file explorer|explorer)( folder)?$", O)).Success)
+        {
+            string w = m.Groups[3].Value switch { "photos" => "pictures", "recycle bin" => "корзину", "this pc" or "file explorer" or "explorer" => "этот компьютер", var x => x };
+            return R("", new { @do = "open", what = w, folder = true });
+        }
+        if ((m = Regex.Match(t, @"^open (the )?(folder|file) (.+)$", O)).Success) return R("", new { @do = "open", what = m.Groups[3].Value, folder = m.Groups[2].Value == "folder" });
+        if ((m = Regex.Match(t, @"^(open|launch|start) (chrome|edge|brave)( with| in)? (profile|account) (.+)$", O)).Success)
+            return R("", new { @do = "browser_profile", name = m.Groups[5].Value, browser = m.Groups[2].Value switch { "edge" => "Edge", "brave" => "Brave", _ => "Chrome" } });
+        if ((m = Regex.Match(t, @"^(open|launch|start) (chrome|edge|brave|(the )?browser)$", O)).Success)
+            return R("", new { @do = "browser_open", browser = m.Groups[2].Value switch { "edge" => "Edge", "brave" => "Brave", "chrome" => "Chrome", _ => null } });
+        if ((m = Regex.Match(t, @"^(log ?in|sign in|switch)( to)? steam (as|to|account) (.+)$", O)).Success) return R("", new { @do = "steam_account", name = m.Groups[4].Value });
+        if ((m = Regex.Match(t, @"^(open|show)( the)? steam (library|friends|downloads|store)$", O)).Success)
+            return R("Opening Steam", new { @do = "open_url", url = m.Groups[3].Value switch { "library" => "steam://open/games", "friends" => "steam://open/friends", "downloads" => "steam://open/downloads", _ => "steam://store" } });
+        if (Regex.IsMatch(t, @"^(open|launch|start) steam$", O)) return R("", new { @do = "steam_open" });
+        if ((m = Regex.Match(t, @"^(open|launch|start|run) (.+)$", O)).Success)
+        {
+            string what = m.Groups[2].Value.Trim();
+            foreach (var (p, url, name) in Sites)
+                if (Regex.IsMatch(what, "^(" + p + ")", O)) return R("Opening " + name, new { @do = "open_url", url });
+            var hit = Launcher.Search(what, 3).FirstOrDefault(i => i.Kind == "app");
+            if (hit != null) return R("Opening " + hit.Name, new { @do = "open_app", name = hit.Name });
+        }
+        return null;
+    }
+
     static string J(object o) => JsonSerializer.Serialize(o);
     static Result R(string say, params object[] actions) => new(say, J(actions));
 
@@ -59,11 +141,28 @@ public static class LocalCommands
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
         // убираем обращение и вежливость: «Джарвис, пожалуйста, открой…»
-        string t = Regex.Replace(text.ToLowerInvariant().Replace('ё', 'е'), @"(?<!\p{L})(джарвис|жарвис|джарвиз|jarvis|пожалуйста|please|мне|ка|давай)(?!\p{L})", " ", O);
+        string t = Regex.Replace(text.ToLowerInvariant().Replace('ё', 'е').Replace("'", "").Replace("’", ""), @"(?<!\p{L})(джарвис|жарвис|джарвиз|jarvis|пожалуйста|please|мне|ка|давай)(?!\p{L})", " ", O);
         t = Regex.Replace(t, @"[^\p{L}\p{N}%+\- ]", " ");
         t = Regex.Replace(t, @"\s+", " ").Trim();
         if (t.Length == 0) return null;
         Match m;
+
+        // ---- сценарии: «режим игры», «создай режим работа открой почту потом громкость 30»
+        if ((m = Regex.Match(t, @"^(создай|сделай|запомни|create|make)( новый| new)? (режим|сценарий|mode|scenario) (\S+?)( из| это| is)? (.+)$", O)).Success)
+            return R("", new { @do = "scenario_create", name = m.Groups[4].Value, steps = text.Contains(':') ? text[(text.IndexOf(':') + 1)..] : m.Groups[6].Value });
+        var sc = Scenarios.Find(t);
+        if (sc != null) return R("", new { @do = "scenario", name = sc.Name });
+
+        // ---- не беспокоить
+        if (Regex.IsMatch(t, @"^((включи|поставь) )?(режим )?не беспокоить$|^((turn on|enable) )?do not disturb( on)?$", O)) return R("Не беспокою — уведомления только в журнал", new { @do = "dnd", on = true });
+        if (Regex.IsMatch(t, @"^(выключи|отключи|сними|убери) (режим )?не беспокоить$|^(беспокоить можно|можно беспокоить)$|^(turn off|disable) do not disturb$|^do not disturb off$", O)) return R("Уведомления снова показываю", new { @do = "dnd", on = false });
+
+        // ---- English
+        if (Regex.IsMatch(t, @"^[a-z0-9 %+\-]+$", O))
+        {
+            var en = English(t);
+            if (en != null) return en;
+        }
 
         // ---- музыка
         if (Regex.IsMatch(t, @"^(перемешай|вперемешку|включи перемешивание|случайный порядок)$", O)) return R("Перемешиваю", new { @do = "media", cmd = "shuffle" });

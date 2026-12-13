@@ -23,7 +23,11 @@ Say ''
 # снимаем пометку «скачано из интернета» — в следующий раз Windows не будет спрашивать про издателя
 try { Get-ChildItem -Path $PSScriptRoot -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue } catch {}
 
-if (-not (Test-Path (Join-Path $PSScriptRoot 'MyNotch.csproj'))) {
+# готовая сборка (из GitHub Actions): папка Prebuilt с Floe.exe — тогда .NET и сборка не нужны, установка за секунды
+$prebuilt = Join-Path $PSScriptRoot 'Prebuilt'
+$hasPrebuilt = Test-Path (Join-Path $prebuilt 'Floe.exe')
+
+if (-not $hasPrebuilt -and -not (Test-Path (Join-Path $PSScriptRoot 'MyNotch.csproj'))) {
     Fail 'Не найден MyNotch.csproj. Распакуйте архив целиком и запустите build.bat из распакованной папки.'
 }
 
@@ -38,6 +42,7 @@ function Find-Dotnet {
     return $null
 }
 
+if (-not $hasPrebuilt) {
 # 1. .NET SDK
 Step 4 'Проверяю .NET…'
 $dotnet = Find-Dotnet
@@ -62,6 +67,8 @@ if (-not $dotnet) {
     }
 }
 Say ".NET найден: $dotnet" Green
+}
+
 
 # 2. Закрыть запущенные версии
 Step 12 'Закрываю старую версию…'
@@ -88,6 +95,12 @@ Step 18 'Собираю Floe… в первый раз это займёт не�
 $out = Join-Path $PSScriptRoot 'App'
 if (Test-Path $out) { Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue }
 foreach ($d in 'App_new', 'App_old') { $p = Join-Path $PSScriptRoot $d; if (Test-Path $p) { Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue } }
+if ($hasPrebuilt) {
+    Step 40 'Копирую готовую сборку…'
+    New-Item -ItemType Directory -Force -Path $out | Out-Null
+    Copy-Item (Join-Path $prebuilt '*') $out -Recurse -Force
+    $code = if (Test-Path (Join-Path $out 'Floe.exe')) { 0 } else { 1 }
+} else {
 & $dotnet publish MyNotch.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -o $out 2>&1 |
     ForEach-Object { $line = "$_"; $line | Out-File $log -Append -Encoding utf8; if ($line -match 'error|warning NU|->') { Write-Host $line } }
 $code = $LASTEXITCODE
@@ -96,6 +109,7 @@ if ($code -eq 0) {
     & $dotnet publish (Join-Path $PSScriptRoot 'Notchpic\Notchpic.csproj') -c Release -p:Platform=x64 -r win-x64 --self-contained true -o $out 2>&1 |
         ForEach-Object { $line = "$_"; $line | Out-File $log -Append -Encoding utf8; if ($line -match 'error|->') { Write-Host $line } }
     $code = $LASTEXITCODE
+}
 }
 $exe = Join-Path $out 'Floe.exe'
 $np = Join-Path $out 'FloeStudio.exe'

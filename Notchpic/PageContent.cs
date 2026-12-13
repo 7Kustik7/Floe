@@ -312,6 +312,7 @@ public sealed partial class MainWindow
     {
         Header("Уведомления и звонки");
         Group("Уведомления, громкость и буфер");
+        RowToggle("dnd", "Не беспокоить", "Уведомления не всплывают на островке, а тихо попадают в журнал. Голосом: «Джарвис, не беспокоить» / «беспокоить можно»", S.DoNotDisturb, v => S.DoNotDisturb = v);
         RowToggle("toasts", "Уведомления на островке", "Новые уведомления Windows коротко показываются в островке и остаются в журнале. Работает, если Windows разрешила Floe их читать.", S.ToastsOnIsland, v => S.ToastsOnIsland = v);
         RowSeg("reltime", "Время в уведомлениях", null, new[] { "14:32", "5 мин назад" }, S.RelativeTime ? 1 : 0, i => S.RelativeTime = i == 1, 250);
         RowToggle("volpeek", "Громкость на островке", "Когда громкость меняют клавишами клавиатуры или в другой программе", S.VolumePeek, v => S.VolumePeek = v);

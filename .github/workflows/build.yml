@@ -1,0 +1,45 @@
+# Готовая сборка Floe на серверах GitHub (Windows).
+# Запуск: вкладка Actions → «Build Floe» → Run workflow, или новый тег v4.36 и т. п.
+# Результат: Floe.zip с папкой Prebuilt — у пользователя «Floe Setup» ставит программу за секунды, без .NET и сборки.
+name: Build Floe
+
+on:
+  workflow_dispatch:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish Floe
+        run: dotnet publish MyNotch.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -o Prebuilt
+
+      - name: Publish Floe Studio
+        run: dotnet publish Notchpic\Notchpic.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -o Prebuilt
+
+      - name: Pack Floe.zip
+        shell: pwsh
+        run: |
+          $files = @('Floe Setup.exe', 'installer.ps1', 'build.ps1', 'build.bat', 'sign.ps1', 'README.txt', 'Assets', 'Prebuilt')
+          Compress-Archive -Path $files -DestinationPath Floe.zip -CompressionLevel Optimal
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Floe
+          path: Floe.zip
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Floe.zip

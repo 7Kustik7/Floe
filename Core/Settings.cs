@@ -59,6 +59,21 @@ public class WorldClock
     public string Zone { get; set; } = "";
 }
 
+/// <summary>Сценарий Джарвиса: одна фраза — несколько команд подряд.</summary>
+public class Scenario
+{
+    public string Name { get; set; } = "";
+    public string Commands { get; set; } = "";     // команды через «;» — те же фразы, что говорят Джарвису
+    public static List<Scenario> Defaults() => new()
+    {
+        new() { Name = "игра", Commands = "открой Steam; открой Discord; громкость 40; не беспокоить" },
+        new() { Name = "учёба", Commands = "пауза; открой документы; таймер на 25 минут; не беспокоить" },
+        new() { Name = "отдых", Commands = "беспокоить можно; играй; громкость 30" },
+        new() { Name = "ночь", Commands = "пауза; яркость 20; громкость 10" },
+    };
+    public string[] Steps() => (Commands ?? "").Split(new[] { ';', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+}
+
 public class AppSettings
 {
     // ----- Внешний вид -----
@@ -134,7 +149,12 @@ public class AppSettings
     public string JarvisVoice { get; set; } = "dmitri";   // нейроголос Piper: dmitri, denis, ruslan, irina; "windows" — голос Windows
     public int JarvisFollow { get; set; } = 5;             // сколько секунд слушать продолжение после ответа (0 — не слушать)
     public bool JarvisAskProfile { get; set; } = true;
-    public bool JarvisNoName { get; set; } = true;         // «играй», «стоп», «громче» — без «Джарвис», как у Алисы
+    public bool JarvisNoName { get; set; } = true;
+    public string WakeEngineKey { get; set; } = "";        // AccessKey Picovoice — лёгкое слово «Джарвис» через Porcupine
+    public bool DoNotDisturb { get; set; } = false;
+    public bool JarvisEnglish { get; set; } = true;        // понимать и английскую речь (иначе распознавание только по-русски)        // «Не беспокоить»: уведомления не всплывают на островке
+    public List<Scenario> Scenarios { get; set; } = Scenario.Defaults();
+    public string ScenarioTest { get; set; } = "";         // какой сценарий запустить кнопкой из Floe Studio         // «играй», «стоп», «громче» — без «Джарвис», как у Алисы
     public bool BeatSync { get; set; } = true;             // полоса трека двигается под музыку     // спрашивать профиль Chrome и аккаунт Steam, если их несколько
 
     // ---- Яндекс Музыка: токен для лайков без окна плеера ----
@@ -246,7 +266,7 @@ public class AppSettings
 
     public void Fix()
     {
-        TabOrder ??= new(); TabsOff ??= new(); GameApps ??= new(); GameIgnore ??= new(); WallpaperPath ??= ""; PhoneToken ??= ""; YmToken ??= ""; GeminiKey ??= ""; GroqKey ??= ""; KeyJarvis ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); JarvisWake = Math.Clamp(JarvisWake, 0, 1); JarvisVoice ??= "dmitri"; JarvisFollow = Math.Clamp(JarvisFollow, 0, 20); AiProvider = Math.Clamp(AiProvider, 0, 1); WallpaperFit = Math.Clamp(WallpaperFit, 0, 2); WallpaperVolume = Math.Clamp(WallpaperVolume, 0, 100); StreamMode = Math.Clamp(StreamMode, 0, 2); PhonePort = Math.Clamp(PhonePort, 1024, 65000); SnapKey = Math.Clamp(SnapKey, 0, 3); SnapLayout = Math.Clamp(SnapLayout, 0, 5); ExcludedApps ??= new(); WidgetList ??= new(); LauncherPins ??= new(); LauncherUsage ??= new(); IslandScalePct = Math.Clamp(IslandScalePct, 80, 130); ProgressStyle = Math.Clamp(ProgressStyle, 0, 9); ProgressColor = Math.Clamp(ProgressColor, 0, 2); ProgressThickness = Math.Clamp(ProgressThickness, 2, 6);
+        TabOrder ??= new(); TabsOff ??= new(); GameApps ??= new(); GameIgnore ??= new(); WallpaperPath ??= ""; PhoneToken ??= ""; YmToken ??= ""; GeminiKey ??= ""; GroqKey ??= ""; KeyJarvis ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); JarvisWake = Math.Clamp(JarvisWake, 0, 1); JarvisVoice ??= "dmitri"; WakeEngineKey ??= ""; ScenarioTest ??= ""; Scenarios ??= new(); JarvisFollow = Math.Clamp(JarvisFollow, 0, 20); AiProvider = Math.Clamp(AiProvider, 0, 1); WallpaperFit = Math.Clamp(WallpaperFit, 0, 2); WallpaperVolume = Math.Clamp(WallpaperVolume, 0, 100); StreamMode = Math.Clamp(StreamMode, 0, 2); PhonePort = Math.Clamp(PhonePort, 1024, 65000); SnapKey = Math.Clamp(SnapKey, 0, 3); SnapLayout = Math.Clamp(SnapLayout, 0, 5); ExcludedApps ??= new(); WidgetList ??= new(); LauncherPins ??= new(); LauncherUsage ??= new(); IslandScalePct = Math.Clamp(IslandScalePct, 80, 130); ProgressStyle = Math.Clamp(ProgressStyle, 0, 9); ProgressColor = Math.Clamp(ProgressColor, 0, 2); ProgressThickness = Math.Clamp(ProgressThickness, 2, 6);
         if (WidgetSlot > 0) { int i = WidgetList.IndexOf("calendar"); string w = WidgetSlot == 1 ? "net" : WidgetSlot == 2 ? "countdown" : "quote"; if (i >= 0) WidgetList[i] = w; else WidgetList.Add(w); WidgetSlot = 0; } WidgetSlot = Math.Clamp(WidgetSlot, 0, 3); CountdownTitle ??= ""; Pinned ??= new(); Todos ??= new(); Clocks ??= new(); DockPinned ??= new();
         TabOrder = TabOrder.Where(t => AllTabs.Contains(t)).Distinct().ToList();
         foreach (var t in AllTabs) if (!TabOrder.Contains(t)) TabOrder.Add(t);
