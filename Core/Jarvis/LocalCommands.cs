@@ -128,6 +128,32 @@ public static class LocalCommands
         if ((m = Regex.Match(t, @"^(найди|загугли|поищи|погугли|найди в интернете)( в интернете| в гугле)? (.+)$", O)).Success)
             return R("Ищу", new { @do = "search", query = m.Groups[3].Value });
 
+        // ---- Steam, Discord и настройки Windows — сразу в нужный раздел
+        if (Regex.IsMatch(t, @"(стим|steam)", O) && Regex.IsMatch(t, @"^(открой|покажи|запусти|зайди)", O))
+        {
+            if (Regex.IsMatch(t, @"библиотек|игры|мои игры", O)) return R("Открываю библиотеку Steam", new { @do = "open_url", url = "steam://open/games" });
+            if (Regex.IsMatch(t, @"друз|друг", O)) return R("Открываю друзей в Steam", new { @do = "open_url", url = "steam://open/friends" });
+            if (Regex.IsMatch(t, @"загрузк|скачиван", O)) return R("Открываю загрузки Steam", new { @do = "open_url", url = "steam://open/downloads" });
+            if (Regex.IsMatch(t, @"магазин|стор|store", O)) return R("Открываю магазин Steam", new { @do = "open_url", url = "steam://store" });
+            return R("Открываю Steam", new { @do = "open_url", url = "steam://open/main" });
+        }
+        if ((m = Regex.Match(t, @"^(открой|покажи) (настройки|параметры)( windows| виндовс)?( (звука|звук|экрана|экран|дисплея|блютуз|bluetooth|wi fi|вайфай|wifi|сети|обои|фона|приложений|программ))?$", O)).Success)
+        {
+            string sec = m.Groups[5].Value;
+            string url = sec switch
+            {
+                var x when x.StartsWith("звук") => "ms-settings:sound",
+                var x when x.StartsWith("экран") || x.StartsWith("диспле") => "ms-settings:display",
+                var x when x.StartsWith("блю") || x == "bluetooth" => "ms-settings:bluetooth",
+                var x when x.Contains("fi") || x.StartsWith("вай") || x.StartsWith("сет") => "ms-settings:network-wifi",
+                var x when x.StartsWith("обо") || x.StartsWith("фон") => "ms-settings:personalization-background",
+                var x when x.StartsWith("прилож") || x.StartsWith("програм") => "ms-settings:appsfeatures",
+                _ => "ms-settings:"
+            };
+            return R("Открываю настройки", new { @do = "open_url", url });
+        }
+        if (Regex.IsMatch(t, @"^(открой|запусти) (дискорд|discord)$", O)) return R("Открываю Discord", new { @do = "open_app", name = "Discord" });
+
         // ---- открыть сайт или программу
         if ((m = Regex.Match(t, @"^(открой|запусти|включи|открыть|запустить) (.+)$", O)).Success)
         {

@@ -52,7 +52,14 @@ public sealed class Jarvis
         bool needMic = s.JarvisWake == 0;   // для слова нужен постоянный микрофон; по клавише — только на время фразы
         if (needMic) EnsureMic();
         else if (!capturing && mic.Running) { mic.Stop(); }
-        if (s.JarvisWake == 0) _ = StartWake(); else StopWake();
+        // распознавание на компьютере: слово «Джарвис» и быстрые команды — мгновенно и без интернета
+        _ = VoskEngine.EnsureAsync().ContinueWith(_ => AppHost.Dq?.TryEnqueue(() =>
+        {
+            if (!VoskEngine.Ready || !Store.S.Jarvis) return;
+            if (vrec == null) { vrec = VoskEngine.NewRecognizer(); }
+            if (Store.S.JarvisWake == 0) { StopWake(); WakeInfo = "на компьютере (Vosk)"; Log.Write("джарвис: слово «Джарвис» слушаю на компьютере, без интернета"); }
+        }));
+        if (s.JarvisWake == 0) { if (vrec == null) _ = StartWake(); } else StopWake();
     }
 
     bool EnsureMic()
@@ -146,6 +153,7 @@ public sealed class Jarvis
         lock (gate)
         {
             ring.Enqueue(pcm); while (ring.Count > 6) ring.Dequeue();
+            if (vrec != null && Store.S.JarvisWake == 0 && !capturing) { VoskFrame(pcm); return; }
             if (capturing)
             {
                 capture.Write(pcm);
@@ -181,6 +189,66 @@ public sealed class Jarvis
         }
     }
 
+    // ---------------------------------------------------------------- Vosk: слово и команда на компьютере
+    Vosk.VoskRecognizer vrec;
+    bool awake;
+    DateTime awakeAt;
+    MemoryStream awakeCap;
+
+    void VoskFrame(byte[] pcm)
+    {
+        bool fin; string txt;
+        try
+        {
+            fin = vrec.AcceptWaveform(pcm, pcm.Length);
+            txt = fin ? VoskEngine.Text(vrec.Result(), false) : VoskEngine.Text(vrec.PartialResult(), true);
+        }
+        catch { return; }
+        var now = DateTime.Now;
+        if (!awake)
+        {
+            if (State != JState.Idle || AppHost.Calls?.Active == true || !WakeRx.IsMatch(txt)) return;
+            awake = true; awakeAt = now; awakeCap = new MemoryStream();
+            foreach (var b in ring) awakeCap.Write(b);
+            Heard = ""; Reply = "";
+            Set(JState.Listening);
+            if (Store.S.JarvisChime) Chime();
+            if (fin) VoskFinal(txt, now);
+            return;
+        }
+        awakeCap.Write(pcm);
+        if (fin) VoskFinal(txt, now);
+        else
+        {
+            if (txt.Length > 0) { Heard = StripWake(txt); AppHost.Dq?.TryEnqueue(() => AppHost.Island?.Kick()); }
+            if ((now - awakeAt).TotalSeconds > 12) { awake = false; Set(JState.Idle); }
+        }
+    }
+
+    void VoskFinal(string txt, DateTime now)
+    {
+        string rest = StripWake(txt);
+        if (rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length == 0)
+        {
+            // сказали только «Джарвис» — ждём саму просьбу
+            if ((now - awakeAt).TotalSeconds > 7) { awake = false; Set(JState.Idle); }
+            return;
+        }
+        awake = false;
+        var data = awakeCap.ToArray(); awakeCap = null;
+        _ = Task.Run(() => Process(data, null, rest));
+    }
+
+    static string StripWake(string t)
+    {
+        var ms = WakeRx.Matches(t ?? "");
+        if (ms.Count == 0) return (t ?? "").Trim();
+        var last = ms[ms.Count - 1];
+        string after = t[(last.Index + last.Length)..].Trim();
+        // «открой стим, джарвис» — обращение в конце
+        return after.Length > 0 ? after : WakeRx.Replace(t, " ").Trim();
+    }
+
     DateTime wakePauseUntil;
     bool CloudBudget()
     {
@@ -193,7 +261,7 @@ public sealed class Jarvis
         return true;
     }
 
-    static readonly Regex WakeRx = new(@"(?<![\p{L}])(джарвис|джарвиз|жарвис|джервис|джарвес|jarvis)(?![\p{L}])[\s,.!?:-]*", RegexOptions.IgnoreCase);
+    static readonly Regex WakeRx = new(@"(?<![\p{L}])(джарвис|джарвиз|жарвис|джервис|джарвес|джарвиc|дарвис|джа рвис|джар вис|жар вис|jarvis)(?![\p{L}])[\s,.!?:-]*", RegexOptions.IgnoreCase);
 
     async Task CheckWake(byte[] pcm)
     {
@@ -219,7 +287,7 @@ public sealed class Jarvis
     public void Listen(bool fromWake = false)
     {
         if (!Store.S.Jarvis) return;
-        if (!HasBrain)
+        if (!HasBrain && !VoskEngine.Ready)
         {
             AppHost.Island?.ShowPeek("", L.T("Джарвис"), L.T("Нужен бесплатный ключ Gemini или Groq — Floe Studio → «Джарвис»"), Cyan, -1, null, 4500);
             return;
@@ -265,28 +333,31 @@ public sealed class Jarvis
         return tcs.Task;
     }
 
-    async Task Process(byte[] pcm, string text)
+    async Task Process(byte[] pcm, string text, string localText = null)
     {
         Set(JState.Thinking);
         var sw = Stopwatch.StartNew();
         try
         {
-            // 1) сначала — что сказали (быстро, без «размышлений»)
-            string t = text ?? await Transcribe(pcm);
+            // 0) распознавание на компьютере — если это быстрая команда, интернет вообще не нужен
+            if (text == null && localText == null && pcm != null && VoskEngine.Ready)
+                localText = StripWake(await Task.Run(() => VoskEngine.Transcribe(pcm)) ?? "");
+            if (text == null && !string.IsNullOrWhiteSpace(localText))
+            {
+                Heard = localText;
+                var quick = await OnUi(() => LocalCommands.Match(localText));
+                if (quick != null) { RunLocal(quick, sw); return; }
+                if (!HasBrain) { Done("Эту просьбу я пока не понимаю. Для вопросов и сложных просьб добавьте бесплатный ключ ИИ в Floe Studio", Heard); return; }
+            }
+
+            // 1) точное распознавание в облаке
+            string t = text ?? StripWake(await Transcribe(pcm));
             if (string.IsNullOrWhiteSpace(t)) { Done("Не расслышал — попробуйте ещё раз", ""); return; }
             Heard = t.Trim(); AppHost.Dq?.TryEnqueue(() => AppHost.Island?.Kick());
 
             // 2) быстрые команды — мгновенно, без ИИ
             var local = await OnUi(() => LocalCommands.Match(Heard));
-            if (local != null)
-            {
-                using var doc = JsonDocument.Parse(local.ActionsJson);
-                var acts = doc.RootElement.Clone();
-                AppHost.Dq?.TryEnqueue(() => { foreach (var a in acts.EnumerateArray()) Run(a); });
-                Log.Write($"джарвис: «{Heard}» → быстрая команда ({sw.ElapsedMilliseconds} мс)");
-                Done(local.Say, Heard);
-                return;
-            }
+            if (local != null) { RunLocal(local, sw); return; }
 
             // 3) всё остальное — умный режим
             int prov = Store.S.AiProvider;
@@ -317,6 +388,15 @@ public sealed class Jarvis
 
     public Task ProcessText(string text) => Process(null, text);
 
+    void RunLocal(LocalCommands.Result local, Stopwatch sw)
+    {
+        using var doc = JsonDocument.Parse(local.ActionsJson);
+        var acts = doc.RootElement.Clone();
+        AppHost.Dq?.TryEnqueue(() => { foreach (var a in acts.EnumerateArray()) Run(a); });
+        Log.Write($"джарвис: «{Heard}» → быстрая команда ({sw.ElapsedMilliseconds} мс)");
+        Done(local.Say, Heard);
+    }
+
     void Done(string say, string heard)
     {
         Reply = say ?? "";
@@ -341,7 +421,10 @@ public sealed class Jarvis
 Верни ТОЛЬКО JSON: {"heard": "дословно, что сказал пользователь", "say": "ответ вслух", "actions": [ ... ]}
 Возможные действия (поле "do"):
 - {"do":"open_app","name":"Chrome"} — открыть программу по названию
-- {"do":"open_url","url":"https://..."} — открыть сайт
+- {"do":"open_url","url":"https://..."} — открыть сайт или раздел программы по ссылке:
+  Steam: steam://open/games (библиотека), steam://open/friends (друзья), steam://open/downloads (загрузки), steam://store (магазин), steam://open/main;
+  Discord: discord://; Telegram: tg://; Spotify: spotify:;
+  настройки Windows: ms-settings: (а также ms-settings:display, ms-settings:sound, ms-settings:bluetooth, ms-settings:network-wifi, ms-settings:personalization-background, ms-settings:apps)
 - {"do":"search","query":"..."} — поиск в Google
 - {"do":"youtube","query":"..."} — поиск на YouTube
 - {"do":"media","cmd":"play|pause|toggle|next|prev|like|dislike"} — музыка (like/dislike — Яндекс Музыка)
@@ -538,7 +621,13 @@ public sealed class Jarvis
                     if (hit != null) Launcher.Run(hit); else Open("https://www.google.com/search?q=" + Uri.EscapeDataString(S("name")));
                     break;
                 }
-                case "open_url": { string u = S("url"); if (!u.StartsWith("http", StringComparison.OrdinalIgnoreCase)) u = "https://" + u; Open(u); break; }
+                case "open_url":
+                {
+                    string u = S("url");
+                    if (!u.Contains("://") && !u.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase)) u = "https://" + u;   // steam://, ms-settings:, tg:// — как есть
+                    Open(u);
+                    break;
+                }
                 case "search": Open("https://www.google.com/search?q=" + Uri.EscapeDataString(S("query"))); break;
                 case "youtube": Open("https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(S("query"))); break;
                 case "media":

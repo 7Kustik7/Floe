@@ -885,5 +885,8 @@ public static class L
         ["Удалить Floe полностью"] = ("Uninstall Floe completely", "Floe'ni butunlay o'chirish"),
         ["Floe и Floe Studio, настройки, буфер обмена, журнал, ярлыки, автозапуск и сертификат — без остатков. Перед удалением Floe спросит подтверждение."] = ("Floe and Floe Studio, settings, clipboard, log, shortcuts, autostart and certificate — nothing left behind. Floe asks for confirmation first.", "Floe va Floe Studio, sozlamalar, bufer, jurnal, yorliqlar, avtomatik ishga tushirish va sertifikat — hech narsa qolmaydi. O'chirishdan oldin Floe tasdiq so'raydi."),
         ["Удалить…"] = ("Uninstall…", "O'chirish…"),
+        ["Слово «Джарвис» и быстрые команды распознаются прямо на компьютере, без интернета. При первом включении Floe один раз скачает модель распознавания речи (45 МБ)."] = ("The word “Jarvis” and quick commands are recognized right on your computer, offline. On first use Floe downloads a speech model once (45 MB).", "«Jarvis» so'zi va tezkor buyruqlar to'g'ridan-to'g'ri kompyuterda, internetsiz taniladi. Birinchi yoqilganda Floe nutqni tanish modelini bir marta yuklab oladi (45 MB)."),
+        ["Скачиваю распознавание речи (45 МБ)…"] = ("Downloading speech recognition (45 MB)…", "Nutqni tanish yuklanmoqda (45 MB)…"),
+        ["Эту просьбу я пока не понимаю. Для вопросов и сложных просьб добавьте бесплатный ключ ИИ в Floe Studio"] = ("I don't understand that yet. For questions and complex requests add a free AI key in Floe Studio", "Bu so'rovni hali tushunmayman. Savollar va murakkab so'rovlar uchun Floe Studio'da bepul AI kalitini qo'shing"),
     };
 }
