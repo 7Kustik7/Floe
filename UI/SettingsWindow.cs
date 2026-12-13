@@ -400,8 +400,8 @@ public sealed class SettingsWindow : Window
             Toggle(S.SleepInFullscreen, v => { S.SleepInFullscreen = v; Power.Check(); })));
         p.Children.Add(Row("Сторож восстановления", "Маленький фоновый процесс: если Floe вдруг закроется с ошибкой, он вернёт панель задач Windows и перезапустит Floe (не чаще 3 раз за 10 минут).",
             Toggle(S.Watchdog, v => S.Watchdog = v)));
-        p.Children.Add(Row("Автообновление от Claude", Updater.SourceDir != null
-                ? "Claude кладёт новую версию в папку проекта, Floe сам собирает её в фоне и перезапускается. Папка: " + Updater.SourceDir
+        p.Children.Add(Row("Автообновление из папки проекта", Updater.SourceDir != null
+                ? "Новая версия в папке проекта собирается в фоне, и Floe перезапускается. Папка: " + Updater.SourceDir
                 : "Недоступно: Floe запущен не из папки App внутри папки проекта",
             Toggle(S.AutoUpdate, v => S.AutoUpdate = v)));
         var auto = new ToggleSwitch { IsOn = Store.Autostart, OnContent = "Вкл", OffContent = "Выкл", MinWidth = 0 };

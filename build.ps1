@@ -119,7 +119,7 @@ if ($code -eq 0 -and (Test-Path $exe) -and -not $hasPrebuilt) {   # готову
     & (Join-Path $PSScriptRoot 'sign.ps1') -Files (@($exe, $np) + $launch) | ForEach-Object { "$_" | Out-File $log -Append -Encoding utf8; Write-Host $_ }
 }
 if ($code -ne 0 -or -not (Test-Path $exe)) {
-    Fail 'Сборка не удалась. Пришлите Claude файл build_log.txt — кнопка ниже.'
+    Fail 'Сборка не удалась. Пришлите файл build_log.txt разработчику (tomscorp) — кнопка ниже.'
 }
 
 Step 95 'Создаю ярлыки…'

@@ -42,7 +42,7 @@ public sealed partial class MainWindow
         Group("Запуск");
         RowToggle("autostart", "Запускать вместе с Windows", "Floe стартует при входе в систему. Floe Studio при этом не запускается — его открывают только когда нужно что-то поменять.", Store.Autostart, v => Store.Autostart = v);
         RowToggle("watchdog", "Сторож восстановления", "Если Floe закроется с ошибкой, сторож вернёт панель задач Windows и перезапустит программу (не чаще 3 раз за 10 минут).", S.Watchdog, v => S.Watchdog = v);
-        RowToggle("autoupd", "Автообновление от Claude", "Claude может положить новую версию в папку проекта — Floe сам соберёт её в фоне и перезапустится.", S.AutoUpdate, v => S.AutoUpdate = v);
+        RowToggle("autoupd", "Автообновление из папки проекта", "Если положить новую версию в папку проекта, Floe сам соберёт её в фоне и перезапустится.", S.AutoUpdate, v => S.AutoUpdate = v);
         Row("Приветствие", "Короткая настройка в несколько шагов, как при первом запуске", 200, 34, r => Button(pc, "welcome", r, "Запустить снова", () => { welcome = true; wstep = 0; Invalidate(); }));
         Group("Экономия");
         RowToggle("sleep", "Засыпать в играх и полноэкранном видео", "Островок и панель исчезают, опросы останавливаются, приоритет — самый низкий. Развёрнутые окна, Alt+Tab и «Ножницы» сном не считаются.", S.SleepInFullscreen, v => S.SleepInFullscreen = v);

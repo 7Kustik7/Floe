@@ -220,7 +220,7 @@ public class AppSettings
 
     // ----- Поведение -----
     public bool SleepInFullscreen { get; set; } = true;
-    public bool AutoUpdate { get; set; } = true;          // обновления, которые Claude кладёт в папку проекта
+    public bool AutoUpdate { get; set; } = true;          // обновления, положенные в папку проекта
     public bool Watchdog { get; set; } = true;
 
     // ----- Виджеты -----

@@ -95,7 +95,7 @@ $timer.Add_Tick({
         $last = if (Test-Path $statusFile) { Get-Content $statusFile -Encoding UTF8 | Select-Object -Last 1 } else { '' }
         if ($last -notlike 'DONE*' -and $last -notlike 'FAIL*') {
             $state.failed = $true; $state.done = $true
-            $status.Text = 'Сборка остановилась. Пришлите Claude файл build_log.txt.'; $status.Foreground = [Windows.Media.Brushes]::Salmon
+            $status.Text = 'Сборка остановилась. Пришлите файл build_log.txt разработчику (tomscorp).'; $status.Foreground = [Windows.Media.Brushes]::Salmon
             $buttons.Visibility = 'Visible'; $closeBtn.Visibility = 'Visible'
         }
     }
