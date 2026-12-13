@@ -11,7 +11,7 @@ namespace Notchpic;
 /// <summary>Страницы: обои, стриминг, игры, ИИ-агенты, телефон, лёгкая привязка окон.</summary>
 public sealed partial class MainWindow
 {
-    readonly TextField geminiField = new() { Placeholder = "Вставьте ключ Gemini (начинается с AIza…)" };
+    readonly TextField geminiField = new() { Placeholder = "Вставьте ключ Gemini (AQ.… или AIza…)" };
     readonly TextField groqField = new() { Placeholder = "Вставьте ключ Groq (начинается с gsk_…)" };
 
     // ======================= Джарвис =======================
@@ -28,9 +28,9 @@ public sealed partial class MainWindow
         Note("Чтобы Джарвис понимал речь и отвечал, нужен ключ одного из сервисов. Оба дают бесплатный ключ. Хватит любого; если есть оба — второй станет запасным.");
         RowSeg("jprov", "Основной", null, new[] { "Gemini (Google)", "Groq" }, S.AiProvider, i => S.AiProvider = i, 330);
         KeyRows("gem", "Gemini", "Хорошо понимает русский и сразу слышит голос. На бесплатном уровне Google может использовать запросы для улучшения своих сервисов.",
-            "https://aistudio.google.com/apikey", geminiField, () => S.GeminiKey, v => S.GeminiKey = v, @"^AIza[0-9A-Za-z_\-]{20,}$");
+            "https://aistudio.google.com/apikey", geminiField, () => S.GeminiKey, v => S.GeminiKey = v, @"^(AIza|AQ\.)[0-9A-Za-z_\-\.]{20,}$");
         KeyRows("grq", "Groq", "Очень быстрый, бесплатно без банковской карты. Речь распознаёт Whisper.",
-            "https://console.groq.com/keys", groqField, () => S.GroqKey, v => S.GroqKey = v, @"^gsk_[0-9A-Za-z]{20,}$");
+            "https://console.groq.com/keys", groqField, () => S.GroqKey, v => S.GroqKey = v, @"^gsk_[0-9A-Za-z_\-]{20,}$");
 
         Group("Голос");
         RowToggle("jspeak", "Отвечать голосом", "Иначе — только текст на островке", S.JarvisSpeak, v => S.JarvisSpeak = v);

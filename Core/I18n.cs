@@ -871,7 +871,7 @@ public static class L
         ["Женский"] = ("Female", "Ayol"),
         ["Звук, когда начинает слушать"] = ("Sound when it starts listening", "Tinglay boshlaganda ovoz"),
         ["Щелчок по островку, пока Джарвис говорит, — замолчать. Опасных действий (удалить файлы, выключить компьютер) он не выполняет."] = ("Click the island while Jarvis speaks to make it stop. It doesn't do dangerous things (deleting files, shutting down).", "Jarvis gapirayotganda orolchani bosing — jim bo'ladi. Xavfli ishlarni (fayllarni o'chirish, kompyuterni o'chirish) bajarmaydi."),
-        ["Вставьте ключ Gemini (начинается с AIza…)"] = ("Paste the Gemini key (starts with AIza…)", "Gemini kalitini qo'ying (AIza… bilan boshlanadi)"),
+        ["Вставьте ключ Gemini (AQ.… или AIza…)"] = ("Paste the Gemini key (AQ.… or AIza…)", "Gemini kalitini qo'ying (AQ.… yoki AIza…)"),
         ["Вставьте ключ Groq (начинается с gsk_…)"] = ("Paste the Groq key (starts with gsk_…)", "Groq kalitini qo'ying (gsk_… bilan boshlanadi)"),
         ["Получить ключ"] = ("Get a key", "Kalit olish"),
         [" — ключ сохранён"] = (" — key saved", " — kalit saqlandi"),

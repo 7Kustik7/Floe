@@ -12,9 +12,10 @@ namespace MyNotch;
 /// <summary>Связывает всё вместе: сервисы, окна, горячие клавиши, трей, сон в играх, сторож.</summary>
 public static class AppHost
 {
-    public const string Version = "4.26";
+    public const string Version = "4.27";
     public static readonly string[] WhatsNew =
     {
+        "4.27: принимаются новые ключи Gemini (AQ.…).",
         "4.26: «Удалить Floe полностью» в Floe Studio → «О программе» — без остатков.",
         "4.25: Джарвис — голосовой ИИ-помощник: «Джарвис, …», управление компьютером, ответы голосом (бесплатные ключи Gemini или Groq).",
         "4.24: вход в Яндекс — ♥ и 👎 работают, даже когда окно с музыкой свёрнуто.",
