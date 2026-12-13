@@ -12,9 +12,10 @@ namespace MyNotch;
 /// <summary>Связывает всё вместе: сервисы, окна, горячие клавиши, трей, сон в играх, сторож.</summary>
 public static class AppHost
 {
-    public const string Version = "4.24";
+    public const string Version = "4.25";
     public static readonly string[] WhatsNew =
     {
+        "4.25: Джарвис — голосовой ИИ-помощник: «Джарвис, …», управление компьютером, ответы голосом (бесплатные ключи Gemini или Groq).",
         "4.24: вход в Яндекс — ♥ и 👎 работают, даже когда окно с музыкой свёрнуто.",
         "4.23: лайк и дизлайк работают и в браузерной Яндекс Музыке.",
         "4.22: лайк и дизлайк Яндекс Музыки прямо на островке, во вкладке музыки.",
@@ -81,6 +82,7 @@ public static class AppHost
     public static AlertCenter Alerts { get; private set; }
     public static AgentMonitor Agents { get; private set; }
     public static PhoneServer Phone { get; private set; }
+    public static Jarvis Jarvis { get; private set; }
     public static bool MicMuted { get; private set; }
     public static event Action MicChanged;
 
@@ -136,6 +138,7 @@ public static class AppHost
         Alerts = new AlertCenter();
         Agents = new AgentMonitor();
         Phone = new PhoneServer();
+        Jarvis = new Jarvis();
         Media = new MediaService(Dq);
 
         Frames.Start(Dq);
@@ -218,6 +221,7 @@ public static class AppHost
         LiveWallpaper.Apply();
         Phone.Apply();
         StreamMode.Poll();
+        Jarvis.Apply();
 
         // один таймер раз в секунду на всё фоновое: дёшево и предсказуемо
         var timer = Dq.CreateTimer();
@@ -328,6 +332,7 @@ public static class AppHost
                 case 5: Store.ReloadIfExternal(); break;
                 case 6: Island.Expand(true); break;                 // «показать» из превью
                 case 7: Launcher.EnsureIndex(true); break;          // обновить список программ
+                case 9: Store.ReloadIfExternal(); Jarvis?.Apply(); Jarvis?.Listen(); break;   // «Проверить Джарвиса» из Floe Studio
                 case 8:                                             // проверка микрофона из Notchpic
                 {
                     string d = CallMonitor.Diagnose();
@@ -354,6 +359,7 @@ public static class AppHost
                 case 10: PickColor(); break;
                 case 11: Island.ToggleLock(); break;
                 case 12: Island.Expand(true); Island.Select("launcher"); Island.Get<LauncherModule>("launcher")?.Focus(); break;
+                case 19: Jarvis?.Listen(); break;
                 case >= 13 and <= 18:
                 {
                     int k = w.ToInt32() - 13;
@@ -381,10 +387,10 @@ public static class AppHost
     {
         UnregisterHotkeys();
         var s = Store.S;
-        keysSig = $"{s.KeyToggle}|{s.KeyClipboard}|{s.KeyMic}|{s.KeyHide}|{s.KeyShelf}|{s.KeyPlay}|{s.KeyNext}|{s.KeyPrev}|{s.KeyShot}|{s.KeyColor}|{s.KeyLock}|{s.KeyLauncher}|{s.LauncherQuickKeys}";
+        keysSig = $"{s.KeyToggle}|{s.KeyClipboard}|{s.KeyMic}|{s.KeyHide}|{s.KeyShelf}|{s.KeyPlay}|{s.KeyNext}|{s.KeyPrev}|{s.KeyShot}|{s.KeyColor}|{s.KeyLock}|{s.KeyLauncher}|{s.LauncherQuickKeys}|{s.KeyJarvis}|{s.Jarvis}";
         var failed = new List<string>();
         var list = new (int id, HotKey key)[] { (1, s.KeyToggle), (2, s.KeyClipboard), (3, s.KeyMic), (4, s.KeyHide), (5, s.KeyShelf),
-            (6, s.KeyPlay), (7, s.KeyNext), (8, s.KeyPrev), (9, s.KeyShot), (10, s.KeyColor), (11, s.KeyLock), (12, s.KeyLauncher) };
+            (6, s.KeyPlay), (7, s.KeyNext), (8, s.KeyPrev), (9, s.KeyShot), (10, s.KeyColor), (11, s.KeyLock), (12, s.KeyLauncher), (19, s.Jarvis ? s.KeyJarvis : null) };
         foreach (var (id, k) in list)
         {
             if (k == null || k.Vk == 0) continue;
@@ -398,7 +404,7 @@ public static class AppHost
 
     public static void UnregisterHotkeys()
     {
-        for (int i = 1; i <= 18; i++) Native.UnregisterHotKey(Island.Hwnd, i);
+        for (int i = 1; i <= 19; i++) Native.UnregisterHotKey(Island.Hwnd, i);
     }
 
     [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
@@ -478,6 +484,7 @@ public static class AppHost
         LiveWallpaper.Apply();
         Phone?.Apply();
         StreamMode.Poll();
+        Jarvis?.Apply();
         if (k.Watchdog && !watchdogStarted) { Watchdog.StartFor(Environment.ProcessId); watchdogStarted = true; }
         Island.Kick();
     }
@@ -507,6 +514,7 @@ public static class AppHost
             Dock?.Disable();
             LiveWallpaper.Stop();
             Phone?.Stop();
+            Jarvis?.Shutdown();
             Taskbar.Restore();
             Store.Save();
         }

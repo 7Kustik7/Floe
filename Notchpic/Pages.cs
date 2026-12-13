@@ -18,6 +18,7 @@ public sealed partial class MainWindow
         new("dock", "", "Панель задач"),
         new("widgets", "", "Виджеты"),
         new("launch", "\uE721", "Быстрый запуск"),
+        new("jarvis", "\uE99A", "Джарвис"),
         new("snap", "\uE8A9", "Лёгкая привязка окон"),
         new("wallpaper", "\uE91B", "Обои"),
         new("stream", "\uE714", "Стриминг"),
@@ -152,7 +153,7 @@ public sealed partial class MainWindow
         float ny = M + TitleH + 58;
         foreach (var n in Nav)
         {
-            var r = new SKRect(M + 10, ny, M + SideW - 10, ny + 27);
+            var r = new SKRect(M + 10, ny, M + SideW - 10, ny + 25);
             bool sel = query == null && page == n.Id;
             float hv = ui.Hov("nav:" + n.Id);
             if (sel || hv > 0.01f) Gfx.Fill(c, r, 9, sel ? new SKColor(30, 30, 34) : new SKColor(255, 255, 255, (byte)(10 * hv)));
@@ -161,7 +162,7 @@ public sealed partial class MainWindow
             if (sel) Gfx.Fill(c, new SKRect(r.Right - 14, r.MidY - 2.5f, r.Right - 9, r.MidY + 2.5f), 1, Txt);
             string id = n.Id;
             ui.Add(r, "nav:" + n.Id, () => Go(id));
-            ny += 28.5f;
+            ny += 27f;
         }
         // состояние MyNotch
         var st = new SKRect(M + 14, HD - M - 56, M + SideW - 14, HD - M - 18);
@@ -308,6 +309,7 @@ public sealed partial class MainWindow
             case "access": PageAccess(); break;
             case "launch": PageLauncher(); break;
             case "snap": PageSnap(); break;
+            case "jarvis": PageJarvis(); break;
             case "wallpaper": PageWallpaper(); break;
             case "stream": PageStream(); break;
             case "games": PageGames(); break;

@@ -167,7 +167,7 @@ public sealed class IslandWindow : LayeredWindow, IFrame
     float ActivityExtra()
     {
         var a = Activity();
-        float extra = a switch { "call" => 112, "timer" => 112, "agent" => 150, "music" => 96, _ => 0 };
+        float extra = a switch { "call" => 112, "timer" => 112, "jarvis" => 150, "agent" => 150, "music" => 96, _ => 0 };
         if (a == "music" && Store.S.CollapsedText > 0) extra += 180;
         if (AppHost.MicMuted) extra = extra == 0 ? 52 : extra + 22;
         return extra;
@@ -351,6 +351,7 @@ public sealed class IslandWindow : LayeredWindow, IFrame
         if (State != IState.Expanded)
         {
             if (!ShapeRect.Contains(x, y)) return;
+            if (AppHost.Jarvis?.State == JState.Speaking) { AppHost.Jarvis.StopSpeaking(); return; }   // щелчок — замолчать
             if (State == IState.Peek || State == IState.Hover || State == IState.Idle) Expand();
             return;
         }
@@ -556,7 +557,7 @@ public sealed class IslandWindow : LayeredWindow, IFrame
             string clk = DateTime.Now.ToString("HH:mm");
             if (clk != lastClock) { lastClock = clk; dirty = true; }
         }
-        bool liveText = collA > 0.01f && (Activity() is "call" or "timer" or "agent");
+        bool liveText = collA > 0.01f && (Activity() is "call" or "timer" or "agent" or "jarvis");
         bool moduleAnim = expanded && contentA > 0 && current != null && (current.Animating || now - shownAt < 700);
         bool moduleTick = expanded && current != null && current.Ticking;
 
@@ -621,6 +622,8 @@ public sealed class IslandWindow : LayeredWindow, IFrame
     {
         if (AppHost.Calls.Active) return "call";
         var w = Widgets;
+        var jv = AppHost.Jarvis;
+        if (jv != null && jv.State is JState.Listening or JState.Thinking or JState.Speaking) return "jarvis";
         if (w != null && w.TimerRunning) return "timer";
         if (Store.S.AgentInIsland && AppHost.Agents != null && AppHost.Agents.AnyWorking) return "agent";
         if (AppHost.Media.Playing) return "music";
@@ -743,6 +746,27 @@ public sealed class IslandWindow : LayeredWindow, IFrame
                 Gfx.Icon(c, "", new SKRect(left.Left + 10, s.Top, left.Left + 28, s.Bottom), 13, new SKColor(48, 209, 88));
                 Gfx.Text(c, Fmt(DateTime.Now - AppHost.Calls.Since), new SKRect(rightEdge - 70, s.Top, rightEdge, s.Bottom), 13, new SKColor(48, 209, 88), true, Align.Right);
                 break;
+            case "jarvis":
+            {
+                var jv = AppHost.Jarvis;
+                var cyan = Jarvis.Cyan;
+                float cxs = left.Left + 9, cys = s.MidY;
+                // «реактор»: кольцо дышит от голоса, когда слушает; крутится, когда думает
+                float lv = Math.Min(1, jv.Level * 14);
+                float pulse = jv.State == JState.Listening ? 0.55f + lv * 0.9f : 0.7f + 0.15f * (float)Math.Sin(sec * 6);
+                using (var glow = new SKPaint { IsAntialias = true, Color = Gfx.A(cyan.WithAlpha((byte)(70 * pulse))), MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 4) })
+                    c.DrawCircle(cxs, cys, 7 + 3 * pulse, glow);
+                using (var ring = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2, Color = Gfx.A(cyan) })
+                {
+                    if (jv.State == JState.Thinking) { ring.StrokeCap = SKStrokeCap.Round; c.DrawArc(new SKRect(cxs - 6.5f, cys - 6.5f, cxs + 6.5f, cys + 6.5f), (float)(sec * 420 % 360), 260, false, ring); }
+                    else c.DrawCircle(cxs, cys, 5.5f + lv * 1.5f, ring);
+                }
+                using (var core = new SKPaint { IsAntialias = true, Color = Gfx.A(SKColors.White.WithAlpha(230)) })
+                    c.DrawCircle(cxs, cys, 2.2f, core);
+                string st = jv.State switch { JState.Listening => "Слушаю…", JState.Thinking => "Думаю…", _ => "Джарвис" };
+                Gfx.Text(c, st, new SKRect(rightEdge - 120, s.Top, rightEdge, s.Bottom), 12.5f, cyan, true, Align.Right);
+                break;
+            }
             case "agent":
             {
                 var ag = AppHost.Agents.Busy;

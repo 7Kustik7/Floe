@@ -1,0 +1,602 @@
+using System.Diagnostics;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using SkiaSharp;
+
+namespace MyNotch.Core;
+
+public enum JState { Off, Idle, Listening, Thinking, Speaking }
+
+/// <summary>
+/// Джарвис — голосовой помощник Floe.
+/// Слово «Джарвис» (или горячая клавиша) → запись фразы до паузы → распознавание и ответ ИИ (Gemini или Groq, бесплатные ключи)
+/// → действия на компьютере → ответ голосом Windows.
+/// </summary>
+public sealed class Jarvis
+{
+    public JState State { get; private set; } = JState.Off;
+    public string Heard { get; private set; } = "";
+    public string Reply { get; private set; } = "";
+    public float Level { get; private set; }               // громкость микрофона — для анимации на островке
+    public string WakeInfo { get; private set; } = "";      // каким способом слушаем слово «Джарвис»
+    public event Action Changed;
+
+    readonly MicRecorder mic = new();
+    readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    readonly List<(string role, string text)> history = new();
+
+    // ---------------------------------------------------------------- состояние и включение
+    void Set(JState s)
+    {
+        if (State == s) return;
+        State = s;
+        AppHost.Dq?.TryEnqueue(() => { Changed?.Invoke(); AppHost.Island?.Kick(); });
+    }
+
+    bool HasBrain => Key(0).Length > 0 || Key(1).Length > 0;
+    static string Key(int provider) => (provider == 0 ? Store.S.GeminiKey : Store.S.GroqKey)?.Trim() ?? "";
+
+    /// <summary>Применить настройки: включить/выключить микрофон и слово-пробуждение.</summary>
+    public void Apply()
+    {
+        var s = Store.S;
+        if (!s.Jarvis)
+        {
+            StopWake(); mic.Stop(); mic.Frame -= OnFrame;
+            if (State != JState.Off) Set(JState.Off);
+            return;
+        }
+        if (State == JState.Off) Set(JState.Idle);
+        bool needMic = s.JarvisWake == 0;   // для слова нужен постоянный микрофон; по клавише — только на время фразы
+        if (needMic) EnsureMic();
+        else if (!capturing && mic.Running) { mic.Stop(); }
+        if (s.JarvisWake == 0) _ = StartWake(); else StopWake();
+    }
+
+    bool EnsureMic()
+    {
+        if (mic.Running) return true;
+        mic.Frame -= OnFrame; mic.Frame += OnFrame;
+        if (!mic.Start()) { Log.Write("джарвис: " + mic.Error); Say("Не могу открыть микрофон", false); return false; }
+        return true;
+    }
+
+    // ---------------------------------------------------------------- слово «Джарвис»
+    Windows.Media.SpeechRecognition.SpeechRecognizer wakeRec;
+    bool cloudWake;
+
+    async Task StartWake()
+    {
+        if (wakeRec != null || cloudWake) return;
+        try
+        {
+            // 1) встроенное распознавание Windows по короткому списку слов — бесплатно и без интернета
+            Windows.Globalization.Language lang = null;
+            foreach (var l in Windows.Media.SpeechRecognition.SpeechRecognizer.SupportedGrammarLanguages)
+                if (l.LanguageTag.StartsWith("ru", StringComparison.OrdinalIgnoreCase)) { lang = l; break; }
+            string[] words = { "Джарвис", "Эй Джарвис", "Слушай Джарвис" };
+            if (lang == null)
+                foreach (var l in Windows.Media.SpeechRecognition.SpeechRecognizer.SupportedGrammarLanguages)
+                    if (l.LanguageTag.StartsWith("en", StringComparison.OrdinalIgnoreCase)) { lang = l; words = new[] { "Jarvis", "Hey Jarvis", "OK Jarvis" }; break; }
+            bool native = lang != null && lang.LanguageTag.StartsWith("ru", StringComparison.OrdinalIgnoreCase);
+            if (lang != null)
+            {
+                var rec = new Windows.Media.SpeechRecognition.SpeechRecognizer(lang);
+                rec.Constraints.Add(new Windows.Media.SpeechRecognition.SpeechRecognitionListConstraint(words, "wake"));
+                var comp = await rec.CompileConstraintsAsync();
+                if (comp.Status == Windows.Media.SpeechRecognition.SpeechRecognitionResultStatus.Success)
+                {
+                    rec.ContinuousRecognitionSession.ResultGenerated += (_, e) =>
+                    {
+                        var c = e.Result.Confidence;
+                        // по-английски «Jarvis» среди русской речи легко спутать — там берём только уверенное совпадение
+                        if (c == Windows.Media.SpeechRecognition.SpeechRecognitionConfidence.High || (native && c == Windows.Media.SpeechRecognition.SpeechRecognitionConfidence.Medium))
+                            AppHost.Dq?.TryEnqueue(() => Listen(true));
+                    };
+                    rec.ContinuousRecognitionSession.Completed += (_, _) =>
+                    {
+                        // Windows иногда сама останавливает сессию — перезапускаем
+                        AppHost.Dq?.TryEnqueue(async () => { try { if (wakeRec == rec && Store.S.Jarvis && Store.S.JarvisWake == 0) await rec.ContinuousRecognitionSession.StartAsync(); } catch { } });
+                    };
+                    await rec.ContinuousRecognitionSession.StartAsync();
+                    wakeRec = rec;
+                    WakeInfo = "Windows (" + lang.LanguageTag + ")";
+                    Log.Write("джарвис: слово-пробуждение через распознавание Windows, " + lang.LanguageTag);
+                    return;
+                }
+                Log.Write("джарвис: Windows не собрала словарь — " + comp.Status);
+                rec.Dispose();
+            }
+            else Log.Write("джарвис: в Windows нет распознавания речи для русского или английского");
+        }
+        catch (Exception ex) { Log.Write("джарвис: распознавание Windows недоступно — " + ex.Message); }
+
+        // 2) запасной путь: короткие фразы проверяет облачное распознавание (нужен ключ)
+        if (HasBrain) { cloudWake = true; WakeInfo = "облако"; Log.Write("джарвис: слово-пробуждение через облачное распознавание"); }
+        else WakeInfo = "нет — только клавиша";
+    }
+
+    void StopWake()
+    {
+        cloudWake = false;
+        var r = wakeRec; wakeRec = null;
+        if (r != null) { try { _ = r.ContinuousRecognitionSession.StopAsync(); } catch { } try { r.Dispose(); } catch { } }
+        WakeInfo = "";
+    }
+
+    // ---------------------------------------------------------------- микрофон: запись фразы и поиск слова в облаке
+    readonly object gate = new();
+    readonly Queue<byte[]> ring = new();             // последние ~0,6 с — чтобы не обрезать начало фразы
+    MemoryStream capture;
+    bool capturing, heardSpeech;
+    int silentMs, totalMs, speechMs;
+    float noise = 0.004f;
+    // для облачного поиска слова
+    MemoryStream seg; int segSilent, segMs; bool segOn;
+    readonly Queue<DateTime> cloudChecks = new();
+
+    void OnFrame(byte[] pcm, float lvl)
+    {
+        Level = Level * 0.6f + lvl * 0.4f;
+        float thr = Math.Max(0.012f, noise * 3.2f);
+        bool loud = lvl > thr;
+        if (!loud) noise = noise * 0.98f + lvl * 0.02f;
+        lock (gate)
+        {
+            ring.Enqueue(pcm); while (ring.Count > 6) ring.Dequeue();
+            if (capturing)
+            {
+                capture.Write(pcm);
+                totalMs += 100;
+                if (loud) { heardSpeech = true; silentMs = 0; speechMs += 100; } else silentMs += 100;
+                bool done = (heardSpeech && silentMs >= 900) || totalMs >= 15000 || (!heardSpeech && totalMs >= 5000);
+                if (done)
+                {
+                    capturing = false;
+                    var data = capture.ToArray(); capture = null;
+                    bool any = heardSpeech && speechMs >= 300;
+                    if (Store.S.JarvisWake != 0) AppHost.Dq?.TryEnqueue(() => { if (!capturing) mic.Stop(); });
+                    if (any) _ = Task.Run(() => Process(data, null));
+                    else { Set(JState.Idle); AppHost.Dq?.TryEnqueue(() => AppHost.Island?.ShowPeek("", L.T("Джарвис"), L.T("Не расслышал — попробуйте ещё раз"), Cyan, -1, null, 2000)); }
+                }
+                return;
+            }
+            // облачный поиск слова «Джарвис» — только если встроенного распознавания нет
+            if (!cloudWake || State != JState.Idle || AppHost.Calls?.Active == true || Power.Sleeping) { segOn = false; return; }
+            if (!segOn && loud) { segOn = true; seg = new MemoryStream(); foreach (var b in ring) seg.Write(b); segSilent = 0; segMs = 0; }
+            if (segOn)
+            {
+                seg.Write(pcm); segMs += 100;
+                segSilent = loud ? 0 : segSilent + 100;
+                if (segSilent >= 600 || segMs >= 6000)
+                {
+                    segOn = false;
+                    int dur = segMs - segSilent;
+                    var data = seg.ToArray(); seg = null;
+                    if (dur >= 400 && dur <= 5000 && CloudBudget()) _ = Task.Run(() => CheckWake(data));
+                }
+            }
+        }
+    }
+
+    bool CloudBudget()
+    {
+        var now = DateTime.Now;
+        while (cloudChecks.Count > 0 && (now - cloudChecks.Peek()).TotalSeconds > 60) cloudChecks.Dequeue();
+        if (cloudChecks.Count >= 8) return false;          // не тратим бесплатные лимиты на разговоры в комнате
+        cloudChecks.Enqueue(now);
+        return true;
+    }
+
+    static readonly Regex WakeRx = new(@"(?<![\p{L}])(джарвис|джарвиз|жарвис|джервис|джарвес|jarvis)(?![\p{L}])[\s,.!?:-]*", RegexOptions.IgnoreCase);
+
+    async Task CheckWake(byte[] pcm)
+    {
+        try
+        {
+            string text = await Transcribe(pcm);
+            var m = WakeRx.Match(text ?? "");
+            if (!m.Success) return;
+            string rest = text[(m.Index + m.Length)..].Trim();
+            Log.Write("джарвис: услышал «" + text + "»");
+            if (rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length >= 2) await ProcessText(rest);   // «Джарвис, открой хром» — одной фразой
+            else AppHost.Dq?.TryEnqueue(() => Listen(true));
+        }
+        catch (Exception ex) { Log.Write("джарвис: проверка слова — " + ex.Message); }
+    }
+
+    /// <summary>Начать слушать фразу (по слову, клавише или щелчку по островку).</summary>
+    public void Listen(bool fromWake = false)
+    {
+        if (!Store.S.Jarvis) return;
+        if (!HasBrain)
+        {
+            AppHost.Island?.ShowPeek("", L.T("Джарвис"), L.T("Нужен бесплатный ключ Gemini или Groq — Floe Studio → «Джарвис»"), Cyan, -1, null, 4500);
+            return;
+        }
+        if (State == JState.Speaking) StopSpeaking();
+        if (State == JState.Thinking) return;
+        if (!EnsureMic()) return;
+        lock (gate)
+        {
+            capture = new MemoryStream();
+            if (!fromWake) foreach (var b in ring.Skip(Math.Max(0, ring.Count - 2))) capture.Write(b);
+            capturing = true; heardSpeech = false; silentMs = 0; totalMs = 0; speechMs = 0;
+        }
+        Heard = ""; Reply = "";
+        Set(JState.Listening);
+        if (Store.S.JarvisChime) Chime();
+    }
+
+    static void Chime()
+    {
+        try { MessageBeep(0x40); } catch { }
+    }
+
+    // ---------------------------------------------------------------- распознавание и мозг
+    public static readonly SKColor Cyan = new(90, 200, 255);
+
+    async Task<string> Transcribe(byte[] pcm)
+    {
+        if (Key(1).Length > 0) return await GroqWhisper(pcm);
+        var r = await AskGemini(null, pcm, transcribeOnly: true);
+        return r.heard;
+    }
+
+    async Task Process(byte[] pcm, string text)
+    {
+        Set(JState.Thinking);
+        try
+        {
+            (string heard, string say, JsonElement actions) r;
+            int prov = Store.S.AiProvider;
+            if (Key(prov).Length == 0) prov = 1 - prov;          // нет ключа выбранного — берём второй
+            if (prov == 1)
+            {
+                string t = text ?? await GroqWhisper(pcm);
+                if (string.IsNullOrWhiteSpace(t)) { Done("Не расслышал — попробуйте ещё раз", ""); return; }
+                Heard = t; AppHost.Dq?.TryEnqueue(() => AppHost.Island?.Kick());
+                r = await AskGroq(t);
+            }
+            else r = await AskGemini(text, text == null ? pcm : null, false);
+            if (!string.IsNullOrWhiteSpace(r.heard)) Heard = r.heard;
+            Log.Write($"джарвис: «{Heard}» → {r.say}");
+            if (r.actions.ValueKind == JsonValueKind.Array)
+            {
+                var acts = r.actions.Clone();
+                AppHost.Dq?.TryEnqueue(() => { foreach (var a in acts.EnumerateArray()) Run(a); });
+            }
+            history.Add(("user", Heard)); history.Add(("model", r.say ?? ""));
+            while (history.Count > 12) history.RemoveAt(0);
+            Done(r.say, Heard);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+        { Done("Бесплатный лимит на сейчас закончился — попробуйте через минуту", Heard); }
+        catch (UnauthorizedAccessException) { Done("Ключ не подходит — проверьте его в Floe Studio", Heard); }
+        catch (Exception ex) { Log.Write("джарвис: " + ex.Message); Done("Не получилось связаться с ИИ: " + ex.Message, Heard); }
+    }
+
+    public Task ProcessText(string text) => Process(null, text);
+
+    void Done(string say, string heard)
+    {
+        Reply = say ?? "";
+        if (string.IsNullOrWhiteSpace(Reply)) { Set(JState.Idle); return; }
+        AppHost.Dq?.TryEnqueue(() =>
+        {
+            int ms = Math.Clamp(Reply.Length * 75, 3500, 14000);
+            AppHost.Island?.ShowPeek("", string.IsNullOrWhiteSpace(heard) ? L.T("Джарвис") : "«" + heard + "»", Reply, Cyan, -1, null, ms);
+            Say(Reply, true);
+        });
+    }
+
+    string SystemPrompt()
+    {
+        string lang = L.Lang == "uz" ? "узбекском" : L.Lang == "en" ? "английском" : "русском";
+        return $$"""
+Ты — Джарвис, голосовой ИИ-помощник в программе Floe на компьютере пользователя с Windows (как Джарвис у Тони Старка: спокойный, умный, вежливый, с лёгкой иронией).
+Отвечай на {{lang}} языке (или на языке, на котором к тебе обратились). Ответ будет прочитан вслух — пиши коротко: 1–2 предложения, без списков, markdown и эмодзи.
+Если просят что-то сделать на компьютере — выполни через actions и коротко подтверди («Открываю Chrome»). Если просят объяснить, перевести, посчитать — просто ответь.
+Ничего не выдумывай про компьютер: состояние — в блоке «Сейчас». Опасные действия (удаление файлов, выключение) не выполняй.
+
+Верни ТОЛЬКО JSON: {"heard": "дословно, что сказал пользователь", "say": "ответ вслух", "actions": [ ... ]}
+Возможные действия (поле "do"):
+- {"do":"open_app","name":"Chrome"} — открыть программу по названию
+- {"do":"open_url","url":"https://..."} — открыть сайт
+- {"do":"search","query":"..."} — поиск в Google
+- {"do":"youtube","query":"..."} — поиск на YouTube
+- {"do":"media","cmd":"play|pause|toggle|next|prev|like|dislike"} — музыка (like/dislike — Яндекс Музыка)
+- {"do":"volume","level":0-100} или {"do":"volume","delta":-30..30}
+- {"do":"mute","on":true|false}
+- {"do":"mic","on":true|false} — микрофон во всех программах
+- {"do":"brightness","level":0-100}
+- {"do":"timer","minutes":5,"label":"чай"} — таймер с напоминанием голосом
+- {"do":"screenshot"} — снимок экрана (Ножницы)
+- {"do":"lock"} — заблокировать компьютер
+- {"do":"screen_off"} — выключить экран
+- {"do":"desktop"} — свернуть все окна
+- {"do":"close_window"} — закрыть активное окно
+- {"do":"island","tab":"music|widgets|clipboard|launcher|controls|system|alerts|agents"} — открыть вкладку островка
+- {"do":"type","text":"..."} — напечатать текст в активное окно
+Если делать ничего не нужно — "actions": [].
+""";
+    }
+
+    string Context()
+    {
+        var m = AppHost.Media; var a = AppHost.Audio; var st = AppHost.Stats; var w = AppHost.Weather;
+        var bat = QuickSettings.Battery();
+        var sb = new StringBuilder("Сейчас: ");
+        sb.Append(DateTime.Now.ToString("dddd, d MMMM yyyy, HH:mm", new System.Globalization.CultureInfo("ru-RU"))).Append(". ");
+        if (m.HasSession) sb.Append($"Музыка: {(m.Playing ? "играет" : "на паузе")} «{m.Title}» — {m.Artist} ({MediaService.PrettyApp(m.SourceId)}). ");
+        else sb.Append("Музыка не играет. ");
+        if (a != null) sb.Append($"Громкость {(int)Math.Round(a.Volume * 100)}%{(a.Muted ? ", звук выключен" : "")}. ");
+        sb.Append(AppHost.MicMuted ? "Микрофон выключен. " : "");
+        if (w != null && w.Ok) sb.Append($"Погода ({w.City}): {Math.Round(w.Temp)}°, {w.Text}, ощущается как {Math.Round(w.Feels)}°. ");
+        if (st != null) sb.Append($"Процессор {st.Cpu}%, память {st.Ram}%. ");
+        if (bat.present) sb.Append($"Батарея {bat.percent}%{(bat.charging ? ", заряжается" : "")}. ");
+        if (AppHost.Calls?.Active == true) sb.Append($"Идёт звонок в {AppHost.Calls.App}. ");
+        string fg = Native.TitleOf(Native.GetForegroundWindow());
+        if (fg.Length > 0) sb.Append($"Активное окно: «{fg}». ");
+        return sb.ToString();
+    }
+
+    static (string, string, JsonElement) ParseReply(string json)
+    {
+        json = json.Trim();
+        int a = json.IndexOf('{'), b = json.LastIndexOf('}');
+        if (a >= 0 && b > a) json = json[a..(b + 1)];
+        using var doc = JsonDocument.Parse(json);
+        var r = doc.RootElement;
+        string heard = r.TryGetProperty("heard", out var h) ? h.GetString() ?? "" : "";
+        string say = r.TryGetProperty("say", out var s) ? s.GetString() ?? "" : "";
+        var acts = r.TryGetProperty("actions", out var ac) ? ac.Clone() : default;
+        return (heard, say, acts);
+    }
+
+    // ---- Gemini (Google): понимает звук сразу — одна просьба и распознаёт, и отвечает
+    static readonly string[] GeminiModels = { "gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.0-flash" };
+    string geminiModel;
+
+    async Task<(string heard, string say, JsonElement actions)> AskGemini(string text, byte[] pcm, bool transcribeOnly)
+    {
+        var contents = new List<object>();
+        if (!transcribeOnly)
+            foreach (var (role, t) in history) contents.Add(new { role, parts = new object[] { new { text = t } } });
+        var parts = new List<object>();
+        if (transcribeOnly) parts.Add(new { text = "Дословно запиши, что сказано в аудио. Верни JSON {\"heard\":\"...\"}. Если речи нет — пустую строку." });
+        else parts.Add(new { text = Context() + (text != null ? "\nПользователь: " + text : "\nПользователь сказал (аудио ниже). Запиши его слова в heard и ответь.") });
+        if (pcm != null) parts.Add(new { inline_data = new { mime_type = "audio/wav", data = Convert.ToBase64String(MicRecorder.Wav(pcm)) } });
+        contents.Add(new { role = "user", parts });
+        var body = new Dictionary<string, object>
+        {
+            ["contents"] = contents,
+            ["generationConfig"] = new { responseMimeType = "application/json", temperature = transcribeOnly ? 0.0 : 0.6, maxOutputTokens = 600 }
+        };
+        if (!transcribeOnly) body["systemInstruction"] = new { parts = new object[] { new { text = SystemPrompt() } } };
+        string json = JsonSerializer.Serialize(body);
+
+        var models = geminiModel != null ? new[] { geminiModel } : GeminiModels;
+        Exception last = null;
+        foreach (var model in models)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent");
+            req.Headers.TryAddWithoutValidation("x-goog-api-key", Key(0));
+            req.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            using var res = await http.SendAsync(req);
+            string resp = await res.Content.ReadAsStringAsync();
+            if ((int)res.StatusCode == 404) { last = new Exception("модель " + model + " недоступна"); continue; }
+            if ((int)res.StatusCode == 400 && resp.Contains("API_KEY", StringComparison.OrdinalIgnoreCase)) throw new UnauthorizedAccessException();
+            if ((int)res.StatusCode is 401 or 403) throw new UnauthorizedAccessException();
+            if ((int)res.StatusCode == 429) throw new HttpRequestException("429", null, System.Net.HttpStatusCode.TooManyRequests);
+            if (!res.IsSuccessStatusCode) throw new Exception($"Gemini {(int)res.StatusCode}: {Short(resp)}");
+            geminiModel = model;
+            using var doc = JsonDocument.Parse(resp);
+            var cand = doc.RootElement.GetProperty("candidates")[0];
+            string outText = string.Concat(cand.GetProperty("content").GetProperty("parts").EnumerateArray().Select(p => p.TryGetProperty("text", out var t) ? t.GetString() : ""));
+            return ParseReply(outText);
+        }
+        throw last ?? new Exception("Gemini не ответил");
+    }
+
+    // ---- Groq: Whisper для речи + быстрая модель для ответа
+    string groqModel;
+    static readonly string[] GroqPrefer = { "llama-3.3-70b", "gpt-oss-120b", "qwen", "llama-4", "gpt-oss", "llama" };
+
+    async Task<string> GroqWhisper(byte[] pcm)
+    {
+        foreach (var model in new[] { "whisper-large-v3-turbo", "whisper-large-v3" })
+        {
+            using var form = new MultipartFormDataContent();
+            var file = new ByteArrayContent(MicRecorder.Wav(pcm));
+            file.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
+            form.Add(file, "file", "speech.wav");
+            form.Add(new StringContent(model), "model");
+            form.Add(new StringContent("json"), "response_format");
+            if (L.Lang == "ru") form.Add(new StringContent("ru"), "language");
+            form.Add(new StringContent("Джарвис, Floe, Chrome, Telegram, YouTube, Яндекс Музыка"), "prompt");
+            var req = new HttpRequestMessage(HttpMethod.Post, "https://api.groq.com/openai/v1/audio/transcriptions") { Content = form };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Key(1));
+            using var res = await http.SendAsync(req);
+            string resp = await res.Content.ReadAsStringAsync();
+            if ((int)res.StatusCode is 401 or 403) throw new UnauthorizedAccessException();
+            if ((int)res.StatusCode == 429) throw new HttpRequestException("429", null, System.Net.HttpStatusCode.TooManyRequests);
+            if ((int)res.StatusCode == 404 || resp.Contains("model_not_found") || resp.Contains("decommissioned")) continue;
+            if (!res.IsSuccessStatusCode) throw new Exception($"Groq {(int)res.StatusCode}: {Short(resp)}");
+            using var doc = JsonDocument.Parse(resp);
+            return doc.RootElement.GetProperty("text").GetString()?.Trim() ?? "";
+        }
+        throw new Exception("у Groq нет модели распознавания речи");
+    }
+
+    async Task<string> PickGroqModel()
+    {
+        if (groqModel != null) return groqModel;
+        var req = new HttpRequestMessage(HttpMethod.Get, "https://api.groq.com/openai/v1/models");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Key(1));
+        using var res = await http.SendAsync(req);
+        if ((int)res.StatusCode is 401 or 403) throw new UnauthorizedAccessException();
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        var ids = doc.RootElement.GetProperty("data").EnumerateArray().Select(x => x.GetProperty("id").GetString() ?? "")
+            .Where(id => !id.Contains("whisper") && !id.Contains("guard") && !id.Contains("tts") && !id.Contains("playai")).ToList();
+        foreach (var p in GroqPrefer) { var hit = ids.FirstOrDefault(i => i.Contains(p)); if (hit != null) return groqModel = hit; }
+        return groqModel = ids.FirstOrDefault() ?? throw new Exception("у Groq нет доступных моделей");
+    }
+
+    async Task<(string heard, string say, JsonElement actions)> AskGroq(string text)
+    {
+        string model = await PickGroqModel();
+        var msgs = new List<object> { new { role = "system", content = SystemPrompt() } };
+        foreach (var (role, t) in history) msgs.Add(new { role = role == "model" ? "assistant" : "user", content = t });
+        msgs.Add(new { role = "user", content = Context() + "\nПользователь: " + text });
+        string json = JsonSerializer.Serialize(new { model, messages = msgs, temperature = 0.6, max_tokens = 600, response_format = new { type = "json_object" } });
+        var req = new HttpRequestMessage(HttpMethod.Post, "https://api.groq.com/openai/v1/chat/completions") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Key(1));
+        using var res = await http.SendAsync(req);
+        string resp = await res.Content.ReadAsStringAsync();
+        if ((int)res.StatusCode is 401 or 403) throw new UnauthorizedAccessException();
+        if ((int)res.StatusCode == 429) throw new HttpRequestException("429", null, System.Net.HttpStatusCode.TooManyRequests);
+        if (resp.Contains("decommissioned") || resp.Contains("model_not_found")) { groqModel = null; throw new Exception("модель Groq устарела — попробуйте ещё раз"); }
+        if (!res.IsSuccessStatusCode) throw new Exception($"Groq {(int)res.StatusCode}: {Short(resp)}");
+        using var doc = JsonDocument.Parse(resp);
+        string content = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "{}";
+        var r = ParseReply(content);
+        if (string.IsNullOrEmpty(r.Item1)) r.Item1 = text;
+        return r;
+    }
+
+    static string Short(string s) => s.Length > 160 ? s[..160] + "…" : s;
+
+    // ---------------------------------------------------------------- действия
+    void Run(JsonElement a)
+    {
+        try
+        {
+            string S(string n) => a.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            int I(string n, int def) => a.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? (int)Math.Round(v.GetDouble()) : def;
+            bool B(string n, bool def) => a.TryGetProperty(n, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False) ? v.GetBoolean() : def;
+            var m = AppHost.Media; var au = AppHost.Audio;
+            switch (S("do"))
+            {
+                case "open_app":
+                {
+                    var hit = Launcher.Search(S("name"), 3).FirstOrDefault(i => i.Kind == "app" || i.Kind == "cmd");
+                    if (hit != null) Launcher.Run(hit); else Open("https://www.google.com/search?q=" + Uri.EscapeDataString(S("name")));
+                    break;
+                }
+                case "open_url": { string u = S("url"); if (!u.StartsWith("http", StringComparison.OrdinalIgnoreCase)) u = "https://" + u; Open(u); break; }
+                case "search": Open("https://www.google.com/search?q=" + Uri.EscapeDataString(S("query"))); break;
+                case "youtube": Open("https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(S("query"))); break;
+                case "media":
+                    switch (S("cmd"))
+                    {
+                        case "play": if (!m.Playing) m.PlayPause(); break;
+                        case "pause": if (m.Playing) m.PlayPause(); break;
+                        case "toggle": m.PlayPause(); break;
+                        case "next": m.Next(); break;
+                        case "prev": m.Prev(); break;
+                        case "like": Task.Run(() => YandexMusic.Rate(true)); break;
+                        case "dislike": Task.Run(() => YandexMusic.Rate(false)); break;
+                    }
+                    break;
+                case "volume":
+                    if (au == null) break;
+                    if (a.TryGetProperty("level", out _)) au.Volume = Math.Clamp(I("level", 50), 0, 100) / 100f;
+                    else au.Volume = Math.Clamp(au.Volume + I("delta", 10) / 100f, 0, 1);
+                    if (au.Muted && au.Volume > 0) au.Muted = false;
+                    AppHost.VolumeTouchedByUs = Environment.TickCount64;
+                    break;
+                case "mute": if (au != null) au.Muted = B("on", !au.Muted); break;
+                case "mic": if (B("on", AppHost.MicMuted) == AppHost.MicMuted) AppHost.ToggleMic(); break;
+                case "brightness":
+                {
+                    var mon = AppHost.Island?.Monitor?.Handle ?? IntPtr.Zero; int v = Math.Clamp(I("level", 70), 0, 100);
+                    Task.Run(() => AppHost.Quick.SetBrightness(mon, v));
+                    break;
+                }
+                case "timer": StartTimer(Math.Clamp(I("minutes", 5), 1, 24 * 60), S("label")); break;
+                case "screenshot": Native.Press(0x5B, 0x10, 0x53); break;
+                case "lock": LockWorkStation(); break;
+                case "screen_off": SendMessage(new IntPtr(0xFFFF), 0x0112, new IntPtr(0xF170), new IntPtr(2)); break;
+                case "desktop": RemoteInput.Press("desktop"); break;
+                case "close_window": RemoteInput.Press("altf4"); break;
+                case "island":
+                {
+                    string tab = S("tab");
+                    if (AppSettings.AllTabs.Contains(tab)) { AppHost.Island.Expand(true); AppHost.Island.Select(tab); }
+                    break;
+                }
+                case "type": { string t = S("text"); if (t.Length > 0) RemoteInput.Type(t); break; }
+            }
+        }
+        catch (Exception ex) { Log.Write("джарвис: действие — " + ex.Message); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool LockWorkStation();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool MessageBeep(uint type);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+
+    static void Open(string url) { try { System.Diagnostics.Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception ex) { Log.Write(ex); } }
+
+    void StartTimer(int minutes, string label)
+    {
+        var t = AppHost.Dq.CreateTimer();
+        t.Interval = TimeSpan.FromMinutes(minutes);
+        t.IsRepeating = false;
+        t.Tick += (_, _) =>
+        {
+            t.Stop();
+            string what = string.IsNullOrWhiteSpace(label) ? L.T("Время вышло") : label;
+            AppHost.Island?.ShowPeek("", L.T("Таймер Джарвиса"), what, Cyan, -1, null, 8000);
+            Say(L.T("Таймер: ") + what, true);
+        };
+        t.Start();
+    }
+
+    // ---------------------------------------------------------------- голос
+    Windows.Media.SpeechSynthesis.SpeechSynthesizer synth;
+    Windows.Media.Playback.MediaPlayer voice;
+    bool voiceWarned;
+
+    public void StopSpeaking()
+    {
+        try { voice?.Pause(); } catch { }
+        if (State == JState.Speaking) Set(JState.Idle);
+    }
+
+    /// <summary>Сказать вслух (голосом Windows). wait: вернуть состояние «ожидание», когда договорит.</summary>
+    public async void Say(string text, bool fromReply)
+    {
+        if (!Store.S.JarvisSpeak || string.IsNullOrWhiteSpace(text)) { if (fromReply) Set(JState.Idle); return; }
+        try
+        {
+            synth ??= new Windows.Media.SpeechSynthesis.SpeechSynthesizer();
+            string want = L.Lang == "en" ? "en" : "ru";   // узбекского голоса в Windows нет — читает русский
+            var voices = Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices.Where(v => v.Language.StartsWith(want, StringComparison.OrdinalIgnoreCase)).ToList();
+            var g = Store.S.JarvisMale ? Windows.Media.SpeechSynthesis.VoiceGender.Male : Windows.Media.SpeechSynthesis.VoiceGender.Female;
+            var pick = voices.FirstOrDefault(v => v.Gender == g) ?? voices.FirstOrDefault();
+            if (pick == null)
+            {
+                if (!voiceWarned) { voiceWarned = true; Log.Write("джарвис: в Windows нет голоса для языка " + want); AppHost.Island?.ShowPeek("", L.T("Джарвис"), L.T("В Windows нет русского голоса — добавьте его: Параметры → Время и язык → Речь"), Cyan, -1, null, 6000); }
+                if (fromReply) Set(JState.Idle);
+                return;
+            }
+            synth.Voice = pick;
+            try { synth.Options.SpeakingRate = 1.05; synth.Options.AudioPitch = Store.S.JarvisMale ? 0.92 : 1.0; } catch { }
+            var stream = await synth.SynthesizeTextToStreamAsync(text);
+            voice ??= new Windows.Media.Playback.MediaPlayer();
+            voice.CommandManager.IsEnabled = false;
+            voice.MediaEnded -= OnVoiceEnded; voice.MediaEnded += OnVoiceEnded;
+            voice.Source = Windows.Media.Core.MediaSource.CreateFromStream(stream, stream.ContentType);
+            Set(JState.Speaking);
+            voice.Play();
+        }
+        catch (Exception ex) { Log.Write("джарвис: голос — " + ex.Message); if (fromReply) Set(JState.Idle); }
+    }
+
+    void OnVoiceEnded(Windows.Media.Playback.MediaPlayer p, object o) { if (State == JState.Speaking) Set(JState.Idle); }
+
+    public void Shutdown() { StopWake(); mic.Stop(); try { voice?.Dispose(); } catch { } }
+}

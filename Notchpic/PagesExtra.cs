@@ -11,6 +11,60 @@ namespace Notchpic;
 /// <summary>Страницы: обои, стриминг, игры, ИИ-агенты, телефон, лёгкая привязка окон.</summary>
 public sealed partial class MainWindow
 {
+    readonly TextField geminiField = new() { Placeholder = "Вставьте ключ Gemini (начинается с AIza…)" };
+    readonly TextField groqField = new() { Placeholder = "Вставьте ключ Groq (начинается с gsk_…)" };
+
+    // ======================= Джарвис =======================
+    void PageJarvis()
+    {
+        Header("Джарвис");
+        Note("Голосовой помощник: скажите «Джарвис» — и попросите что угодно. «Открой Chrome», «сделай потише», «следующий трек», «поставь таймер на 10 минут», «что такое метафора?». Отвечает голосом, а на островке видно, что он слушает и думает.");
+        RowToggle("jon", "Джарвис", "Включить голосового помощника", S.Jarvis, v => S.Jarvis = v);
+        RowSeg("jwake", "Как позвать", "«Слово» — микрофон слушает постоянно, но в интернет уходит только то, что после «Джарвис»", new[] { "Слово «Джарвис»", "Только клавиша" }, S.JarvisWake, i => S.JarvisWake = i, 380);
+        RowKey("kjarvis", "Позвать Джарвиса", S.KeyJarvis, k => S.KeyJarvis = k);
+        Row("Проверить", "Floe начнёт слушать — скажите что-нибудь", 150, 34, r => Button(pc, "jtest", r, "Слушать", () => { Changed(); Bridge.Send(Bridge.JarvisListen); }, true, "\uE720"));
+
+        Group("Мозг — бесплатный ключ ИИ");
+        Note("Чтобы Джарвис понимал речь и отвечал, нужен ключ одного из сервисов. Оба дают бесплатный ключ. Хватит любого; если есть оба — второй станет запасным.");
+        RowSeg("jprov", "Основной", null, new[] { "Gemini (Google)", "Groq" }, S.AiProvider, i => S.AiProvider = i, 330);
+        KeyRows("gem", "Gemini", "Хорошо понимает русский и сразу слышит голос. На бесплатном уровне Google может использовать запросы для улучшения своих сервисов.",
+            "https://aistudio.google.com/apikey", geminiField, () => S.GeminiKey, v => S.GeminiKey = v, @"^AIza[0-9A-Za-z_\-]{20,}$");
+        KeyRows("grq", "Groq", "Очень быстрый, бесплатно без банковской карты. Речь распознаёт Whisper.",
+            "https://console.groq.com/keys", groqField, () => S.GroqKey, v => S.GroqKey = v, @"^gsk_[0-9A-Za-z]{20,}$");
+
+        Group("Голос");
+        RowToggle("jspeak", "Отвечать голосом", "Иначе — только текст на островке", S.JarvisSpeak, v => S.JarvisSpeak = v);
+        RowSeg("jmale", "Голос", "Голоса Windows; если русского нет — Параметры → Время и язык → Речь → Добавить голоса", new[] { "Мужской", "Женский" }, S.JarvisMale ? 0 : 1, i => S.JarvisMale = i == 0, 260);
+        RowToggle("jchime", "Звук, когда начинает слушать", null, S.JarvisChime, v => S.JarvisChime = v);
+        Note("Щелчок по островку, пока Джарвис говорит, — замолчать. Опасных действий (удалить файлы, выключить компьютер) он не выполняет.");
+    }
+
+    void KeyRows(string id, string name, string desc, string url, TextField f, Func<string> get, Action<string> set, string pattern)
+    {
+        bool has = !string.IsNullOrEmpty(get());
+        if (has)
+        {
+            string k = get();
+            Row(name + " — ключ сохранён", "…" + (k.Length > 6 ? k[^6..] : k), 150, 34, r => Button(pc, id + "del", r, "Убрать", () => { set(""); Changed(); }));
+            return;
+        }
+        Row(name, desc, 170, 34, r => Button(pc, id + "get", r, "Получить ключ", () => { try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { } }, true));
+        void Save()
+        {
+            string v = f.Text.Trim();
+            if (!System.Text.RegularExpressions.Regex.IsMatch(v, pattern)) { keyError = id; Invalidate(); return; }
+            keyError = null; set(v); f.Text = ""; f.Caret = 0; Changed();
+        }
+        f.Submit = Save;
+        Row("Ключ " + name, null, 330, 36, r =>
+        {
+            Field(pc, id + "fld", new SKRect(r.Left, r.Top, r.Right - 112, r.Bottom), f);
+            Button(pc, id + "sv", new SKRect(r.Right - 104, r.Top, r.Right, r.Bottom), "Сохранить", Save, true);
+        });
+        if (keyError == id) Note("Это не похоже на ключ " + name + " — скопируйте его целиком.");
+    }
+    string keyError;
+
     readonly TextField ymField = new() { Placeholder = "Вставьте сюда адрес страницы после входа" };
     const string YmAuthUrl = "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d";
 

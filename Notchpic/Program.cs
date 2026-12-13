@@ -49,7 +49,7 @@ public static class Program
 public static class Bridge
 {
     static readonly uint msg = Native.RegisterWindowMessage("Floe.Command");
-    public const int PauseHotkeys = 1, ResumeHotkeys = 2, Exit = 3, RefreshWeather = 4, Reload = 5, ShowIsland = 6, RebuildApps = 7, CheckCalls = 8;
+    public const int PauseHotkeys = 1, ResumeHotkeys = 2, Exit = 3, RefreshWeather = 4, Reload = 5, ShowIsland = 6, RebuildApps = 7, CheckCalls = 8, JarvisListen = 9;
     public static void Send(int cmd) => Native.PostMessage(new IntPtr(0xFFFF), msg, new IntPtr(cmd), IntPtr.Zero);
 
     public static string AppDir => AppContext.BaseDirectory;
