@@ -96,6 +96,29 @@ public static class YandexMusic
     static bool IsDislike(string n) => n.Contains("не нравится") || n.Contains("dislike") || n.Contains("не рекомендовать") || n.Contains("не показывать");
     static bool IsLike(string n) => !IsDislike(n) && (n.Contains("нравится") || n.Contains("like") || n.Contains("в коллекцию") || n.Contains("из коллекции"));
 
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+
+    /// <summary>Щелчок мышью по центру кнопки, если её не закрывает другое окно. Курсор и активное окно возвращаются на место.</summary>
+    static bool RealClick(IntPtr hwnd, double[] r)
+    {
+        if (IsIconic(hwnd)) return false;
+        int cx = (int)(r[0] + r[2] / 2), cy = (int)(r[1] + r[3] / 2);
+        var pt = new POINT { X = cx, Y = cy };
+        if (GetAncestor(WindowFromPoint(pt), 2 /*GA_ROOT*/) != hwnd) return false;   // кнопку что-то закрывает
+        Native.GetCursorPos(out POINT old);
+        IntPtr fg = Native.GetForegroundWindow();
+        SetCursorPos(cx, cy);
+        Thread.Sleep(15);
+        RemoteInput.Click(false);
+        Thread.Sleep(40);
+        SetCursorPos(old.X, old.Y);
+        if (fg != IntPtr.Zero && fg != hwnd) AppHost.Dq?.TryEnqueue(() => Native.ActivateWindow(fg));
+        return true;
+    }
+
     /// <summary>Нажать «Нравится» (like = true) или «Не нравится» в плеере. Вызывать не из потока интерфейса.</summary>
     public static string Rate(bool like)
     {
@@ -110,7 +133,7 @@ public static class YandexMusic
             for (int attempt = 0; attempt < 3; attempt++)
             {
                 var all = root.FindAll(TreeScope_Descendants, cond);
-                IUIAutomationElement best = null; double bestY = double.MinValue;
+                IUIAutomationElement best = null; double bestY = double.MinValue; double[] bestR = null;
                 var seen = new List<string>();
                 int n = all?.Length ?? 0;
                 for (int i = 0; i < n; i++)
@@ -122,16 +145,21 @@ public static class YandexMusic
                     if (like ? !IsLike(name) : !IsDislike(name)) continue;
                     if (el.GetCurrentPropertyValue(UIA_IsOffscreenPropertyId) is bool off && off) continue;
                     // в плеере кнопка ниже всех (панель плеера внизу окна)
-                    double y = el.GetCurrentPropertyValue(UIA_BoundingRectanglePropertyId) is double[] r && r.Length >= 4 ? r[1] : 0;
-                    if (y > bestY) { bestY = y; best = el; }
+                    var rect = el.GetCurrentPropertyValue(UIA_BoundingRectanglePropertyId) as double[];
+                    double y = rect != null && rect.Length >= 4 ? rect[1] : 0;
+                    if (y > bestY) { bestY = y; best = el; bestR = rect; }
                 }
                 if (!loggedNames && seen.Count > 0) { loggedNames = true; Log.Write("яндекс музыка: кнопки — " + string.Join(" | ", seen.Distinct().Take(20))); }
                 if (best != null)
                 {
+                    // Сайт Яндекс Музыки не реагирует на «нажатие» через специальные возможности —
+                    // поэтому, если кнопка видна на экране, щёлкаем по ней настоящей мышью и сразу возвращаем курсор и окно.
+                    if (bestR != null && bestR.Length >= 4 && bestR[2] > 2 && bestR[3] > 2 && RealClick(hwnd, bestR))
+                        return like ? "Нравится ♥" : "Не нравится — дальше";
                     var inv = best.GetCurrentPattern(UIA_InvokePatternId) as IUIAutomationInvokePattern;
                     if (inv == null) return "Кнопка найдена, но не нажимается";
                     inv.Invoke();
-                    return like ? "Нравится ♥" : "Не нравится — дальше";
+                    return like ? "Нравится ♥ (если не сработало — откройте окно с музыкой)" : "Не нравится (если не сработало — откройте окно с музыкой)";
                 }
                 Thread.Sleep(350);
             }

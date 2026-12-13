@@ -81,7 +81,7 @@ public sealed class MusicModule : ModuleBase
         {
             rating = false;
             string res = tk.IsCompletedSuccessfully ? tk.Result : "Не получилось";
-            bool ok = res.StartsWith("Нравится") || res.StartsWith("Не нравится —");
+            bool ok = res.StartsWith("Нравится ♥") && !res.Contains("если");
             if (ok && like) likedKey = key;
             Host.ShowPeek(like ? "\uEB52" : "\uE8E0", L.T("Яндекс Музыка"), L.T(res), like ? new SKColor(255, 80, 100) : Themes.Accent, -1, null, 2000);
             Host.Kick();

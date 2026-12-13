@@ -824,5 +824,7 @@ public static class L
         ["На весь экран"] = ("Fullscreen", "To'liq ekran"),
         ["Показывается монитор, на котором островок. Чем выше качество, тем больше нужен Wi-Fi."] = ("Shows the monitor with the island. Higher quality needs better Wi-Fi.", "Orolcha turgan monitor ko'rsatiladi. Sifat qanchalik yuqori bo'lsa, Wi-Fi shunchalik yaxshi bo'lishi kerak."),
         ["Экран"] = ("Screen", "Ekran"),
+        ["Нравится ♥ (если не сработало — откройте окно с музыкой)"] = ("Liked ♥ (if nothing happened — bring the music window into view)", "Yoqdi ♥ (ishlamasa — musiqa oynasini oching)"),
+        ["Не нравится (если не сработало — откройте окно с музыкой)"] = ("Disliked (if nothing happened — bring the music window into view)", "Yoqmadi (ishlamasa — musiqa oynasini oching)"),
     };
 }
