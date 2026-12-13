@@ -24,7 +24,7 @@ public sealed class Jarvis
     public event Action Changed;
 
     readonly MicRecorder mic = new();
-    readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(20) };
     readonly List<(string role, string text)> history = new();
 
     // ---------------------------------------------------------------- состояние и включение
@@ -151,7 +151,7 @@ public sealed class Jarvis
                 capture.Write(pcm);
                 totalMs += 100;
                 if (loud) { heardSpeech = true; silentMs = 0; speechMs += 100; } else silentMs += 100;
-                bool done = (heardSpeech && silentMs >= 900) || totalMs >= 15000 || (!heardSpeech && totalMs >= 5000);
+                bool done = (heardSpeech && silentMs >= 700) || totalMs >= 15000 || (!heardSpeech && totalMs >= 5000);
                 if (done)
                 {
                     capturing = false;
@@ -245,24 +245,41 @@ public sealed class Jarvis
         return r.heard;
     }
 
+    static Task<T> OnUi<T>(Func<T> f)
+    {
+        var tcs = new TaskCompletionSource<T>();
+        if (AppHost.Dq == null || !AppHost.Dq.TryEnqueue(() => { try { tcs.SetResult(f()); } catch (Exception ex) { tcs.SetException(ex); } })) tcs.SetResult(default);
+        return tcs.Task;
+    }
+
     async Task Process(byte[] pcm, string text)
     {
         Set(JState.Thinking);
+        var sw = Stopwatch.StartNew();
         try
         {
-            (string heard, string say, JsonElement actions) r;
-            int prov = Store.S.AiProvider;
-            if (Key(prov).Length == 0) prov = 1 - prov;          // нет ключа выбранного — берём второй
-            if (prov == 1)
+            // 1) сначала — что сказали (быстро, без «размышлений»)
+            string t = text ?? await Transcribe(pcm);
+            if (string.IsNullOrWhiteSpace(t)) { Done("Не расслышал — попробуйте ещё раз", ""); return; }
+            Heard = t.Trim(); AppHost.Dq?.TryEnqueue(() => AppHost.Island?.Kick());
+
+            // 2) быстрые команды — мгновенно, без ИИ
+            var local = await OnUi(() => LocalCommands.Match(Heard));
+            if (local != null)
             {
-                string t = text ?? await GroqWhisper(pcm);
-                if (string.IsNullOrWhiteSpace(t)) { Done("Не расслышал — попробуйте ещё раз", ""); return; }
-                Heard = t; AppHost.Dq?.TryEnqueue(() => AppHost.Island?.Kick());
-                r = await AskGroq(t);
+                using var doc = JsonDocument.Parse(local.ActionsJson);
+                var acts = doc.RootElement.Clone();
+                AppHost.Dq?.TryEnqueue(() => { foreach (var a in acts.EnumerateArray()) Run(a); });
+                Log.Write($"джарвис: «{Heard}» → быстрая команда ({sw.ElapsedMilliseconds} мс)");
+                Done(local.Say, Heard);
+                return;
             }
-            else r = await AskGemini(text, text == null ? pcm : null, false);
-            if (!string.IsNullOrWhiteSpace(r.heard)) Heard = r.heard;
-            Log.Write($"джарвис: «{Heard}» → {r.say}");
+
+            // 3) всё остальное — умный режим
+            int prov = Store.S.AiProvider;
+            if (Key(prov).Length == 0) prov = 1 - prov;
+            var r = prov == 1 ? await AskGroq(Heard) : await AskGemini(Heard, null, false);
+            Log.Write($"джарвис: «{Heard}» → {r.say} ({sw.ElapsedMilliseconds} мс)");
             if (r.actions.ValueKind == JsonValueKind.Array)
             {
                 var acts = r.actions.Clone();
@@ -275,6 +292,7 @@ public sealed class Jarvis
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
         { Done("Бесплатный лимит на сейчас закончился — попробуйте через минуту", Heard); }
         catch (UnauthorizedAccessException) { Done("Ключ не подходит — проверьте его в Floe Studio", Heard); }
+        catch (TaskCanceledException) { Done("ИИ долго не отвечает — попробуйте ещё раз", Heard); }
         catch (Exception ex) { Log.Write("джарвис: " + ex.Message); Done("Не получилось связаться с ИИ: " + ex.Message, Heard); }
     }
 
@@ -357,8 +375,9 @@ public sealed class Jarvis
     }
 
     // ---- Gemini (Google): понимает звук сразу — одна просьба и распознаёт, и отвечает
-    static readonly string[] GeminiModels = { "gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.0-flash" };
+    static readonly string[] GeminiModels = { "gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash" };
     string geminiModel;
+    bool noThinking = true;   // «размышления» модели только замедляют короткие ответы
 
     async Task<(string heard, string say, JsonElement actions)> AskGemini(string text, byte[] pcm, bool transcribeOnly)
     {
@@ -373,7 +392,9 @@ public sealed class Jarvis
         var body = new Dictionary<string, object>
         {
             ["contents"] = contents,
-            ["generationConfig"] = new { responseMimeType = "application/json", temperature = transcribeOnly ? 0.0 : 0.6, maxOutputTokens = 600 }
+            ["generationConfig"] = noThinking
+                ? new Dictionary<string, object> { ["responseMimeType"] = "application/json", ["temperature"] = transcribeOnly ? 0.0 : 0.6, ["maxOutputTokens"] = 400, ["thinkingConfig"] = new { thinkingBudget = 0 } }
+                : new Dictionary<string, object> { ["responseMimeType"] = "application/json", ["temperature"] = transcribeOnly ? 0.0 : 0.6, ["maxOutputTokens"] = 400 }
         };
         if (!transcribeOnly) body["systemInstruction"] = new { parts = new object[] { new { text = SystemPrompt() } } };
         string json = JsonSerializer.Serialize(body);
@@ -388,6 +409,8 @@ public sealed class Jarvis
             using var res = await http.SendAsync(req);
             string resp = await res.Content.ReadAsStringAsync();
             if ((int)res.StatusCode == 404) { last = new Exception("модель " + model + " недоступна"); continue; }
+            if ((int)res.StatusCode == 400 && noThinking && resp.Contains("thinking", StringComparison.OrdinalIgnoreCase))
+            { noThinking = false; return await AskGemini(text, pcm, transcribeOnly); }   // модель не умеет отключать «размышления»
             if ((int)res.StatusCode == 400 && resp.Contains("API_KEY", StringComparison.OrdinalIgnoreCase)) throw new UnauthorizedAccessException();
             if ((int)res.StatusCode is 401 or 403) throw new UnauthorizedAccessException();
             if ((int)res.StatusCode == 429) throw new HttpRequestException("429", null, System.Net.HttpStatusCode.TooManyRequests);
