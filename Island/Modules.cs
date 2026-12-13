@@ -96,6 +96,24 @@ public sealed class MusicModule : ModuleBase
     bool devices;
     int lyricIdx = -2;
     long lastSeek;
+    float scrub = -1;         // куда тянут полосу (0..1), −1 — не тянут
+    bool seekWarned;
+
+    void SeekTo(TimeSpan to)
+    {
+        _ = SeekToAsync(to);
+    }
+
+    async Task SeekToAsync(TimeSpan to)
+    {
+        bool ok = await AppHost.Media.SeekAsync(to);
+        if (!ok && !seekWarned)
+        {
+            seekWarned = true;
+            Host.ShowPeek("\uE916", L.T("Перемотка"), L.T("Этот плеер не даёт перематывать со стороны — только в нём самом"), Themes.Accent, -1, null, 3500);
+        }
+        else if (ok) seekWarned = false;
+    }
 
     public MusicModule()
     {
@@ -183,17 +201,33 @@ public sealed class MusicModule : ModuleBase
         Push(c, 1, R(x, by - 10, w, 20));
         var bar = R(x, by - 10, w, 20);
         float hv = ui.Hov("seek");
+        if (scrub >= 0) { frac = scrub; pos = TimeSpan.FromSeconds(dur.TotalSeconds * scrub); }
         float px = bar.Left + bar.Width * frac;
         if (M.Playing) wavePhase += dt * 6f;
         if (M.Playing && Store.S.BeatSync) ProgressBar.Feed(AppHost.Audio?.OutputLevel() ?? 0, dt);
         ProgressBar.Draw(c, bar, by, px, M.Playing, wavePhase, hv, t.Text);
-        var z = ui.Add(bar, "seek");
-        z.Drag = (mx, my) =>
+        // перемотка: тянем — полоса и время идут за мышкой, отпустили — перематываем; колесо — ±5 с
+        if (scrub >= 0 && ui.PressId != "seek")
         {
-            if (dur.TotalSeconds <= 0 || Environment.TickCount64 - lastSeek < 200) return;
-            lastSeek = Environment.TickCount64;
-            M.Seek(TimeSpan.FromSeconds(dur.TotalSeconds * Ease.Clamp01((mx - bar.Left) / bar.Width)));
-        };
+            var to = TimeSpan.FromSeconds(dur.TotalSeconds * scrub);
+            scrub = -1;
+            SeekTo(to);
+        }
+        var z = ui.Add(bar, "seek");
+        z.Drag = (mx, my) => { if (dur.TotalSeconds > 0) scrub = Ease.Clamp01((mx - bar.Left) / bar.Width); };
+        z.Wheel = d => { if (dur.TotalSeconds > 0 && Environment.TickCount64 - lastSeek > 120) { lastSeek = Environment.TickCount64; SeekTo(M.CurrentPosition + TimeSpan.FromSeconds(d > 0 ? 5 : -5)); } };
+        if (scrub >= 0 || hv > 0.3f)
+        {
+            // подсказка со временем над полосой
+            float tx = scrub >= 0 ? bar.Left + bar.Width * scrub : Math.Clamp(ui.Mx, bar.Left, bar.Right);
+            var tip = TimeSpan.FromSeconds(dur.TotalSeconds * Ease.Clamp01((tx - bar.Left) / bar.Width));
+            if (dur.TotalSeconds > 0)
+            {
+                var tr = R(Math.Clamp(tx - 22, bar.Left - 4, bar.Right - 40), by - 30, 44, 18);
+                Gfx.Fill(c, tr, 9, t.Card.WithAlpha(235));
+                Gfx.Text(c, Fmt(tip), tr, 11, t.Text, true);
+            }
+        }
         Pop(c);
 
         // --- строка: время, громкость, «Повтор», перемешать, текст, устройства, оставшееся время ---

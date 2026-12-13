@@ -633,6 +633,7 @@ public sealed class Jarvis
 - {"do":"search","query":"..."} — поиск в Google
 - {"do":"youtube","query":"..."} — поиск на YouTube
 - {"do":"media","cmd":"play|pause|toggle|next|prev|like|dislike"} — музыка (like/dislike — Яндекс Музыка)
+- {"do":"media","cmd":"seek","delta":-30..300} — перемотать на столько секунд вперёд/назад; {"do":"media","cmd":"seek","to":80} — поставить на 1:20
 - {"do":"volume","level":0-100} или {"do":"volume","delta":-30..30}
 - {"do":"mute","on":true|false}
 - {"do":"mic","on":true|false} — микрофон во всех программах
@@ -867,6 +868,10 @@ public sealed class Jarvis
                         case "prev": m.Prev(); break;
                         case "like": Task.Run(() => YandexMusic.Rate(true)); break;
                         case "dislike": Task.Run(() => YandexMusic.Rate(false)); break;
+                        case "seek":
+                            if (a.TryGetProperty("to", out var tv) && tv.ValueKind == JsonValueKind.Number) m.Seek(TimeSpan.FromSeconds(Math.Max(0, tv.GetDouble())));
+                            else _ = m.SeekBy(a.TryGetProperty("delta", out var dv2) && dv2.ValueKind == JsonValueKind.Number ? dv2.GetDouble() : 10);
+                            break;
                     }
                     break;
                 case "volume":

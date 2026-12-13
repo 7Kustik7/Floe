@@ -66,6 +66,26 @@ public static class LocalCommands
         Match m;
 
         // ---- музыка
+        // ---- перемотка
+        if (Regex.IsMatch(t, @"^((перемотай|включи|поставь|верни)( трек| песню)? (на |в )?начало|с начала|сначала)$", O)) return R("С начала", new { @do = "media", cmd = "seek", to = 0 });
+        if ((m = Regex.Match(t, @"^(перемотай|промотай|поставь|включи) (на |с )?(\d{1,2})[ :](\d{2})$", O)).Success)
+        {
+            int to = int.Parse(m.Groups[3].Value) * 60 + int.Parse(m.Groups[4].Value);
+            return R("", new { @do = "media", cmd = "seek", to });
+        }
+        if ((m = Regex.Match(t, @"^(перемотай|промотай|мотни|отмотай|прокрути|перемотка)( трек| песню)?( вперед| назад)?( на)?( (.+?) ?(секунд\w*|сек|минут\w*|минуту))?( вперед| назад)?$", O)).Success)
+        {
+            bool back = m.Groups[1].Value == "отмотай" || m.Groups[3].Value.Contains("назад") || m.Groups[8].Value.Contains("назад");
+            int secs = 10;
+            if (m.Groups[5].Success)
+            {
+                string unit = m.Groups[7].Value;
+                int k = Num(m.Groups[6].Value + " ") ?? (unit.StartsWith("мин") ? 1 : 10);
+                secs = unit.StartsWith("мин") ? k * 60 : k;
+            }
+            return R(back ? $"Назад на {secs} с" : $"Вперёд на {secs} с", new { @do = "media", cmd = "seek", delta = back ? -secs : secs });
+        }
+
         if (Regex.IsMatch(t, @"^(следующ\w*( трек| песн\w*)?|дальше|переключи( трек| песн\w*)?|скип|next)$", O)) return R("Следующий трек", new { @do = "media", cmd = "next" });
         if (Regex.IsMatch(t, @"^(предыдущ\w*( трек| песн\w*)?|назад|верни( трек| песн\w*)?|прошл\w+ (трек|песн\w*))$", O)) return R("Предыдущий трек", new { @do = "media", cmd = "prev" });
         if (Regex.IsMatch(t, @"^(пауза|стоп|останови\w*( музыку)?|поставь на паузу|хватит|выключи музыку)$", O)) return R("Пауза", new { @do = "media", cmd = "pause" });

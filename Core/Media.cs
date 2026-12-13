@@ -293,15 +293,34 @@ public sealed class MediaService
         try { if (cur != null) await cur.TryChangeAutoRepeatModeAsync(next); } catch { }
     }
 
-    public async void Seek(TimeSpan pos)
+    /// <summary>Перемотать. Полоса сразу встаёт на новое место, не дожидаясь плеера. false — плеер перемотку не дал.</summary>
+    public async Task<bool> SeekAsync(TimeSpan pos)
     {
         try
         {
-            if (cur == null) return;
+            if (cur == null) return false;
+            if (pos < TimeSpan.Zero) pos = TimeSpan.Zero;
+            if (Duration > TimeSpan.Zero && pos > Duration - TimeSpan.FromSeconds(1)) pos = Duration - TimeSpan.FromSeconds(1);
             var t = cur.GetTimelineProperties();
-            await cur.TryChangePlaybackPositionAsync((t.StartTime + pos).Ticks);
+            var before = (Position, PositionStamp);
+            Position = pos; PositionStamp = DateTimeOffset.Now;
+            Changed?.Invoke();
+            bool ok = await cur.TryChangePlaybackPositionAsync((t.StartTime + pos).Ticks);
+            if (!ok) { (Position, PositionStamp) = before; Changed?.Invoke(); }
+            return ok;
         }
-        catch { }
+        catch { return false; }
+    }
+
+    public async void Seek(TimeSpan pos) => await SeekAsync(pos);
+
+    /// <summary>Перемотать на столько-то секунд вперёд (+) или назад (−).</summary>
+    public Task<bool> SeekBy(double seconds) => SeekAsync(CurrentPosition + TimeSpan.FromSeconds(seconds));
+
+    /// <summary>Даёт ли текущий плеер перематывать.</summary>
+    public bool CanSeek
+    {
+        get { try { return cur?.GetPlaybackInfo()?.Controls?.IsPlaybackPositionEnabled ?? false; } catch { return false; } }
     }
 
     public static string PrettyApp(string id)
