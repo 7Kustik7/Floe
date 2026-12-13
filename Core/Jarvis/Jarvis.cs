@@ -24,7 +24,7 @@ public sealed class Jarvis
     public event Action Changed;
 
     readonly MicRecorder mic = new();
-    readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(20) };
+    readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(15) };
     readonly List<(string role, string text)> history = new();
 
     // ---------------------------------------------------------------- состояние и включение
@@ -175,17 +175,20 @@ public sealed class Jarvis
                     segOn = false;
                     int dur = segMs - segSilent;
                     var data = seg.ToArray(); seg = null;
-                    if (dur >= 400 && dur <= 5000 && CloudBudget()) _ = Task.Run(() => CheckWake(data));
+                    if (dur >= 400 && dur <= 3500 && CloudBudget()) _ = Task.Run(() => CheckWake(data));
                 }
             }
         }
     }
 
+    DateTime wakePauseUntil;
     bool CloudBudget()
     {
         var now = DateTime.Now;
+        if (now < wakePauseUntil) return false;
         while (cloudChecks.Count > 0 && (now - cloudChecks.Peek()).TotalSeconds > 60) cloudChecks.Dequeue();
-        if (cloudChecks.Count >= 8) return false;          // не тратим бесплатные лимиты на разговоры в комнате
+        int max = Key(1).Length > 0 ? 10 : 4;             // без Groq бережём лимит Gemini для ответов
+        if (cloudChecks.Count >= max) return false;        // не тратим бесплатные лимиты на разговоры в комнате
         cloudChecks.Enqueue(now);
         return true;
     }
@@ -203,6 +206,11 @@ public sealed class Jarvis
             Log.Write("джарвис: услышал «" + text + "»");
             if (rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length >= 2) await ProcessText(rest);   // «Джарвис, открой хром» — одной фразой
             else AppHost.Dq?.TryEnqueue(() => Listen(true));
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+        {
+            wakePauseUntil = DateTime.Now.AddSeconds(60);
+            Log.Write("джарвис: лимит на проверку слова — минуту слушаю только клавишу");
         }
         catch (Exception ex) { Log.Write("джарвис: проверка слова — " + ex.Message); }
     }
@@ -240,7 +248,12 @@ public sealed class Jarvis
 
     async Task<string> Transcribe(byte[] pcm)
     {
-        if (Key(1).Length > 0) return await GroqWhisper(pcm);
+        // распознавание речи лучше отдавать Groq (Whisper): у него щедрый бесплатный лимит, а Gemini остаётся для ответов
+        if (Key(1).Length > 0)
+        {
+            try { return await GroqWhisper(pcm); }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests && Key(0).Length > 0) { }
+        }
         var r = await AskGemini(null, pcm, transcribeOnly: true);
         return r.heard;
     }
@@ -278,7 +291,13 @@ public sealed class Jarvis
             // 3) всё остальное — умный режим
             int prov = Store.S.AiProvider;
             if (Key(prov).Length == 0) prov = 1 - prov;
-            var r = prov == 1 ? await AskGroq(Heard) : await AskGemini(Heard, null, false);
+            (string heard, string say, JsonElement actions) r;
+            try { r = prov == 1 ? await AskGroq(Heard) : await AskGemini(Heard, null, false); }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests && Key(1 - prov).Length > 0)
+            {
+                Log.Write("джарвис: лимит " + (prov == 0 ? "Gemini" : "Groq") + " — отвечает запасной");
+                r = prov == 0 ? await AskGroq(Heard) : await AskGemini(Heard, null, false);
+            }
             Log.Write($"джарвис: «{Heard}» → {r.say} ({sw.ElapsedMilliseconds} мс)");
             if (r.actions.ValueKind == JsonValueKind.Array)
             {
@@ -399,10 +418,13 @@ public sealed class Jarvis
         if (!transcribeOnly) body["systemInstruction"] = new { parts = new object[] { new { text = SystemPrompt() } } };
         string json = JsonSerializer.Serialize(body);
 
-        var models = geminiModel != null ? new[] { geminiModel } : GeminiModels;
+        // у каждой модели свой бесплатный лимит: занята или исчерпана одна — пробуем следующую
+        var models = geminiModel != null ? new[] { geminiModel }.Concat(GeminiModels.Where(x => x != geminiModel)).ToArray() : GeminiModels;
         Exception last = null;
+        bool limited = false;
         foreach (var model in models)
         {
+            if (busyUntil.TryGetValue(model, out var until) && until > DateTime.Now) { limited = true; continue; }
             var req = new HttpRequestMessage(HttpMethod.Post, $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent");
             req.Headers.TryAddWithoutValidation("x-goog-api-key", Key(0));
             req.Content = new StringContent(json, Encoding.UTF8, "application/json");
@@ -413,7 +435,12 @@ public sealed class Jarvis
             { noThinking = false; return await AskGemini(text, pcm, transcribeOnly); }   // модель не умеет отключать «размышления»
             if ((int)res.StatusCode == 400 && resp.Contains("API_KEY", StringComparison.OrdinalIgnoreCase)) throw new UnauthorizedAccessException();
             if ((int)res.StatusCode is 401 or 403) throw new UnauthorizedAccessException();
-            if ((int)res.StatusCode == 429) throw new HttpRequestException("429", null, System.Net.HttpStatusCode.TooManyRequests);
+            if ((int)res.StatusCode is 429 or 503)
+            {
+                busyUntil[model] = DateTime.Now.AddSeconds((int)res.StatusCode == 429 ? 60 : 20);
+                limited = true; last = new Exception($"{model}: {(int)res.StatusCode}");
+                continue;
+            }
             if (!res.IsSuccessStatusCode) throw new Exception($"Gemini {(int)res.StatusCode}: {Short(resp)}");
             geminiModel = model;
             using var doc = JsonDocument.Parse(resp);
@@ -421,8 +448,10 @@ public sealed class Jarvis
             string outText = string.Concat(cand.GetProperty("content").GetProperty("parts").EnumerateArray().Select(p => p.TryGetProperty("text", out var t) ? t.GetString() : ""));
             return ParseReply(outText);
         }
+        if (limited) throw new HttpRequestException("429", null, System.Net.HttpStatusCode.TooManyRequests);
         throw last ?? new Exception("Gemini не ответил");
     }
+    readonly Dictionary<string, DateTime> busyUntil = new();
 
     // ---- Groq: Whisper для речи + быстрая модель для ответа
     string groqModel;

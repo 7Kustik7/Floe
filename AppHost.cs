@@ -12,9 +12,10 @@ namespace MyNotch;
 /// <summary>Связывает всё вместе: сервисы, окна, горячие клавиши, трей, сон в играх, сторож.</summary>
 public static class AppHost
 {
-    public const string Version = "4.28";
+    public const string Version = "4.29";
     public static readonly string[] WhatsNew =
     {
+        "4.29: Джарвис бережёт бесплатный лимит: при лимите переключается на другую модель или на Groq.",
         "4.28: Джарвис быстрее: мгновенные команды без ИИ, ИИ без «размышлений».",
         "4.27: принимаются новые ключи Gemini (AQ.…).",
         "4.26: «Удалить Floe полностью» в Floe Studio → «О программе» — без остатков.",
