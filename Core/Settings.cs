@@ -150,7 +150,6 @@ public class AppSettings
     public int JarvisFollow { get; set; } = 5;             // сколько секунд слушать продолжение после ответа (0 — не слушать)
     public bool JarvisAskProfile { get; set; } = true;
     public bool JarvisNoName { get; set; } = true;
-    public string WakeEngineKey { get; set; } = "";        // AccessKey Picovoice — лёгкое слово «Джарвис» через Porcupine
     public bool DoNotDisturb { get; set; } = false;
     public bool JarvisEnglish { get; set; } = true;        // понимать и английскую речь (иначе распознавание только по-русски)        // «Не беспокоить»: уведомления не всплывают на островке
     public List<Scenario> Scenarios { get; set; } = Scenario.Defaults();
@@ -215,6 +214,7 @@ public class AppSettings
     public bool HoverGrow { get; set; } = true;
     public bool DragOpens { get; set; } = true;
     public bool Lyrics { get; set; } = true;
+    public bool OnlineCovers { get; set; } = true;        // искать обложку в iTunes/Deezer, если плеер её не дал
     public bool EqAnimation { get; set; } = true;
     public bool TrackPeek { get; set; } = true;
 
@@ -266,7 +266,7 @@ public class AppSettings
 
     public void Fix()
     {
-        TabOrder ??= new(); TabsOff ??= new(); GameApps ??= new(); GameIgnore ??= new(); WallpaperPath ??= ""; PhoneToken ??= ""; YmToken ??= ""; GeminiKey ??= ""; GroqKey ??= ""; KeyJarvis ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); JarvisWake = Math.Clamp(JarvisWake, 0, 1); JarvisVoice ??= "dmitri"; WakeEngineKey ??= ""; ScenarioTest ??= ""; Scenarios ??= new(); JarvisFollow = Math.Clamp(JarvisFollow, 0, 20); AiProvider = Math.Clamp(AiProvider, 0, 1); WallpaperFit = Math.Clamp(WallpaperFit, 0, 2); WallpaperVolume = Math.Clamp(WallpaperVolume, 0, 100); StreamMode = Math.Clamp(StreamMode, 0, 2); PhonePort = Math.Clamp(PhonePort, 1024, 65000); SnapKey = Math.Clamp(SnapKey, 0, 3); SnapLayout = Math.Clamp(SnapLayout, 0, 5); ExcludedApps ??= new(); WidgetList ??= new(); LauncherPins ??= new(); LauncherUsage ??= new(); IslandScalePct = Math.Clamp(IslandScalePct, 80, 130); ProgressStyle = Math.Clamp(ProgressStyle, 0, 9); ProgressColor = Math.Clamp(ProgressColor, 0, 2); ProgressThickness = Math.Clamp(ProgressThickness, 2, 6);
+        TabOrder ??= new(); TabsOff ??= new(); GameApps ??= new(); GameIgnore ??= new(); WallpaperPath ??= ""; PhoneToken ??= ""; YmToken ??= ""; GeminiKey ??= ""; GroqKey ??= ""; KeyJarvis ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); JarvisWake = Math.Clamp(JarvisWake, 0, 1); JarvisVoice ??= "dmitri"; ScenarioTest ??= ""; Scenarios ??= new(); JarvisFollow = Math.Clamp(JarvisFollow, 0, 20); AiProvider = Math.Clamp(AiProvider, 0, 1); WallpaperFit = Math.Clamp(WallpaperFit, 0, 2); WallpaperVolume = Math.Clamp(WallpaperVolume, 0, 100); StreamMode = Math.Clamp(StreamMode, 0, 2); PhonePort = Math.Clamp(PhonePort, 1024, 65000); SnapKey = Math.Clamp(SnapKey, 0, 3); SnapLayout = Math.Clamp(SnapLayout, 0, 5); ExcludedApps ??= new(); WidgetList ??= new(); LauncherPins ??= new(); LauncherUsage ??= new(); IslandScalePct = Math.Clamp(IslandScalePct, 80, 130); ProgressStyle = Math.Clamp(ProgressStyle, 0, 9); ProgressColor = Math.Clamp(ProgressColor, 0, 2); ProgressThickness = Math.Clamp(ProgressThickness, 2, 6);
         if (WidgetSlot > 0) { int i = WidgetList.IndexOf("calendar"); string w = WidgetSlot == 1 ? "net" : WidgetSlot == 2 ? "countdown" : "quote"; if (i >= 0) WidgetList[i] = w; else WidgetList.Add(w); WidgetSlot = 0; } WidgetSlot = Math.Clamp(WidgetSlot, 0, 3); CountdownTitle ??= ""; Pinned ??= new(); Todos ??= new(); Clocks ??= new(); DockPinned ??= new();
         TabOrder = TabOrder.Where(t => AllTabs.Contains(t)).Distinct().ToList();
         foreach (var t in AllTabs) if (!TabOrder.Contains(t)) TabOrder.Add(t);

@@ -55,7 +55,6 @@ public sealed partial class MainWindow
         RowToggle("jchime", "Звук, когда начинает слушать", null, S.JarvisChime, v => S.JarvisChime = v);
         RowToggle("jeng", "Понимать английский", "«Jarvis, next track», «open Chrome», «set a timer for 5 minutes». Английскую речь распознаёт облако — нужен ключ ИИ. Выключите, если русские фразы путаются", S.JarvisEnglish, v => S.JarvisEnglish = v);
         ScenarioRows();
-        PorcupineRows();
         Note("Щелчок по островку, пока Джарвис говорит, — замолчать. Опасных действий (удалить файлы, выключить компьютер) он не выполняет.");
     }
 

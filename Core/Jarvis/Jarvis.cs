@@ -68,39 +68,6 @@ public sealed class Jarvis
         bool needMic = s.JarvisWake == 0;   // для слова нужен постоянный микрофон; по клавише — только на время фразы
         if (needMic) EnsureMic();
         else if (!capturing && mic.Running) { mic.Stop(); }
-        // лёгкое слово «Джарвис» через Porcupine (Picovoice): нужен бесплатный AccessKey, памяти — пара мегабайт
-        string pvk = s.WakeEngineKey?.Trim() ?? "";
-        if (s.JarvisWake == 0 && pvk.Length > 0)
-        {
-            if (pv == null || pvKey != pvk)
-            {
-                try { pv?.Dispose(); } catch { }
-                pv = null; pvKey = pvk; pvFill = 0;
-                try
-                {
-                    pv = Pv.Porcupine.FromBuiltInKeywords(pvk, new List<Pv.BuiltInKeyword> { Pv.BuiltInKeyword.JARVIS });
-                    pvBuf = new short[pv.FrameLength];
-                    PvError = "";
-                    Log.Write("джарвис: слово «Джарвис» слушает Porcupine");
-                }
-                catch (Exception ex) { pv = null; PvError = ex.Message; Log.Write("джарвис: Porcupine не запустился — " + ex.Message); }
-            }
-            if (pv != null)
-            {
-                StopWake();
-                WakeEngine = "Porcupine"; WakeInfo = "Porcupine (лёгкий режим)";
-                if (HasBrain)
-                {
-                    // фразу распознаёт облако — большая модель речи в памяти не нужна
-                    if (VoskEngine.Ready) { lock (gate) { try { vrec?.Dispose(); } catch { } vrec = null; } VoskEngine.Unload(); Power.Trim(); }
-                    return;
-                }
-                _ = VoskEngine.EnsureAsync();   // без ключа ИИ фразу распознаём на компьютере
-                return;
-            }
-        }
-        else if (pv != null) { try { pv.Dispose(); } catch { } pv = null; pvKey = null; WakeEngine = ""; }
-
         // лёгкий режим: зовут только клавишей и есть ключ ИИ — модель речи в памяти не держим (~100+ МБ),
         // фразу распознаёт облако, а быстрые команды всё равно выполняются без ИИ
         if (s.JarvisWake == 1 && HasBrain)
@@ -114,7 +81,6 @@ public sealed class Jarvis
         {
             if (!VoskEngine.Ready || !Store.S.Jarvis) return;
             if (vrec == null) { vrec = VoskEngine.NewRecognizer(); }
-            if (pv != null) return;
             if (Store.S.JarvisWake == 0) { StopWake(); WakeInfo = "на компьютере (Vosk)"; Log.Write("джарвис: слово «Джарвис» слушаю на компьютере, без интернета"); }
         }));
         if (s.JarvisWake == 0) { if (vrec == null) _ = StartWake(); } else StopWake();
@@ -211,7 +177,6 @@ public sealed class Jarvis
         lock (gate)
         {
             ring.Enqueue(pcm); while (ring.Count > 6) ring.Dequeue();
-            if (pv != null && Store.S.JarvisWake == 0 && !capturing) { PvFrame(pcm); return; }
             if (vrec != null && Store.S.JarvisWake == 0 && !capturing)
             {
                 // экономия: в тишине распознавание не крутим — память и процессор не тратятся
@@ -332,27 +297,6 @@ public sealed class Jarvis
 
     DateTime lastNoName;
 
-    // ---------------------------------------------------------------- Porcupine
-    Pv.Porcupine pv;
-    string pvKey;
-    short[] pvBuf;
-    int pvFill;
-    public string PvError { get; private set; } = "";
-
-    void PvFrame(byte[] pcm)
-    {
-        if (following) return;     // во время «продолжения» слушает обычная запись фразы
-        for (int i = 0; i + 1 < pcm.Length; i += 2)
-        {
-            pvBuf[pvFill++] = (short)(pcm[i] | (pcm[i + 1] << 8));
-            if (pvFill < pvBuf.Length) continue;
-            pvFill = 0;
-            int k;
-            try { k = pv.Process(pvBuf); } catch { return; }
-            if (k >= 0 && State == JState.Idle && AppHost.Calls?.Active != true)
-                AppHost.Dq?.TryEnqueue(() => Listen(true));
-        }
-    }
     int quietMs;
     bool voskPaused, lastFinal;
     DateTime vrecBorn = DateTime.Now;
@@ -1175,5 +1119,5 @@ public sealed class Jarvis
 
     void OnVoiceEnded(Windows.Media.Playback.MediaPlayer p, object o) { if (State == JState.Speaking) EndReply(); }
 
-    public void Shutdown() { StopWake(); mic.Stop(); try { pv?.Dispose(); } catch { } try { voice?.Dispose(); } catch { } }
+    public void Shutdown() { StopWake(); mic.Stop(); try { voice?.Dispose(); } catch { } }
 }

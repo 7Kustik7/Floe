@@ -7,12 +7,11 @@ using SkiaSharp;
 
 namespace Notchpic;
 
-/// <summary>Сценарии и Porcupine на странице «Джарвис», страница «Диагностика».</summary>
+/// <summary>Сценарии на странице «Джарвис», страница «Диагностика».</summary>
 public sealed partial class MainWindow
 {
     // ======================= Сценарии =======================
     readonly List<(TextField name, TextField cmds)> scFields = new();
-    readonly TextField pvField = new() { Placeholder = "Вставьте AccessKey Picovoice" };
 
     void SyncScenarioFields()
     {
@@ -63,26 +62,6 @@ public sealed partial class MainWindow
             S.Scenarios.Add(new Scenario { Name = "новый", Commands = "громкость 30; пауза" });
             Changed();
         }, true, ""));
-    }
-
-    // ======================= Porcupine =======================
-    void PorcupineRows()
-    {
-        Group("Лёгкое слово «Джарвис» (Porcupine)");
-        Note("Отдельный крошечный детектор слова «Jarvis» от Picovoice: почти не ест память и реже срабатывает на песни. Бесплатно для личного использования — нужен AccessKey с console.picovoice.ai. С ключом ИИ большая модель речи вообще не загружается, но команды без «Джарвис» тогда не работают.");
-        if (!string.IsNullOrEmpty(S.WakeEngineKey))
-        {
-            Row("Porcupine включён", "Слово «Jarvis» слушает Porcupine", 150, 34, r => Button(pc, "pvoff", r, "Выключить", () => { S.WakeEngineKey = ""; Changed(); }));
-            return;
-        }
-        Row("AccessKey", "Зарегистрируйтесь и скопируйте ключ со страницы AccessKey", 170, 34, r => Button(pc, "pvget", r, "Получить ключ", () => { try { Process.Start(new ProcessStartInfo("https://console.picovoice.ai/") { UseShellExecute = true }); } catch { } }, true));
-        void Save() { string v = pvField.Text.Trim(); if (v.Length < 20) return; S.WakeEngineKey = v; pvField.Text = ""; pvField.Caret = 0; Changed(); }
-        pvField.Submit = Save;
-        Row("Ключ Picovoice", null, 330, 36, r =>
-        {
-            Field(pc, "pvfld", new SKRect(r.Left, r.Top, r.Right - 112, r.Bottom), pvField);
-            Button(pc, "pvsv", new SKRect(r.Right - 104, r.Top, r.Right, r.Bottom), "Сохранить", Save, true);
-        });
     }
 
     // ======================= Диагностика =======================
@@ -230,7 +209,7 @@ public sealed partial class MainWindow
                 if (File.Exists(sp))
                 {
                     string json = File.ReadAllText(sp);
-                    json = System.Text.RegularExpressions.Regex.Replace(json, "\"(GeminiKey|GroqKey|YmToken|PhoneToken|WakeEngineKey)\"\\s*:\\s*\"[^\"]*\"", "\"$1\": \"(скрыто)\"");
+                    json = System.Text.RegularExpressions.Regex.Replace(json, "\"(GeminiKey|GroqKey|YmToken|PhoneToken)\"\\s*:\\s*\"[^\"]*\"", "\"$1\": \"(скрыто)\"");
                     using var w = new StreamWriter(z.CreateEntry("settings.json").Open());
                     w.Write(json);
                 }

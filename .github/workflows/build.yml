@@ -39,10 +39,31 @@ jobs:
       - name: Publish Floe Studio
         run: dotnet publish Notchpic\Notchpic.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -o Prebuilt
 
+      - name: Build installer (Floe Setup.exe)
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /codepage:65001 /target:winexe /win32icon:Assets\MyNotch.ico /r:System.Windows.Forms.dll "/out:Floe Setup.exe" Installer\Launcher.cs
+          if (-not (Test-Path 'Floe Setup.exe')) { throw 'installer build failed' }
+
+      # Подпись SignPath Foundation — включится после одобрения заявки (нужны секрет SIGNPATH_API_TOKEN и ID организации):
+      # - uses: actions/upload-artifact@v4
+      #   id: unsigned
+      #   with: { name: unsigned, path: "Prebuilt/Floe.exe\nPrebuilt/FloeStudio.exe\nFloe Setup.exe" }
+      # - uses: signpath/github-action-submit-signing-request@v1
+      #   with:
+      #     api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      #     organization-id: <ORGANIZATION_ID>
+      #     project-slug: Floe
+      #     signing-policy-slug: release-signing
+      #     github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+      #     wait-for-completion: true
+      #     output-artifact-directory: signed
+
       - name: Pack Floe.zip
         shell: pwsh
         run: |
-          $files = @('Floe Setup.exe', 'installer.ps1', 'build.ps1', 'build.bat', 'sign.ps1', 'README.txt', 'Assets', 'Prebuilt')
+          $files = @('Floe Setup.exe', 'installer.ps1', 'build.ps1', 'build.bat', 'sign.ps1', 'README.txt', 'LICENSE', 'PRIVACY.md', 'Assets', 'Prebuilt')
           Compress-Archive -Path $files -DestinationPath Floe.zip -CompressionLevel Optimal
 
       - uses: actions/upload-artifact@v4

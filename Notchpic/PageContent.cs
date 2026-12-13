@@ -272,7 +272,8 @@ public sealed partial class MainWindow
         RowSeg("hideup", "Прятать островок за верхний край", "Чтобы не мешал вкладкам. Выезжает, если упереть курсор в верхний край по центру.", new[] { "Никогда", "Chrome", "Любое окно", "Всегда" }, S.AutoHideUp, i => S.AutoHideUp = i, 400);
         RowSlider("reveal", "Сколько держать курсор у края", "Больше — меньше случайных выездов при клике по вкладкам", S.RevealDelay, 0, 1000, 50, Ms, v => S.RevealDelay = (int)v);
         Group("Музыка");
-        RowToggle("lyrics", "Тексты песен", "Синхронные — из LRCLIB; если их нет — обычный текст из LRCLIB и lyrics.ovh (время строк примерное)", S.Lyrics, v => S.Lyrics = v);
+        RowToggle("lyrics", "Тексты песен", "Синхронные — из LRCLIB; если их нет — обычный текст из LRCLIB, lyrics.ovh и Genius (время строк примерное). В интернет уходят исполнитель и название песни", S.Lyrics, v => S.Lyrics = v);
+        RowToggle("covers", "Обложки из интернета", "Если плеер не дал обложку — поиск в iTunes и Deezer по исполнителю и названию", S.OnlineCovers, v => S.OnlineCovers = v);
         RowSeg("ctext", "Текст в свёрнутом островке", "Что показывать рядом с обложкой, пока играет музыка", new[] { "Ничего", "Название", "Строка песни" }, S.CollapsedText, i => S.CollapsedText = i, 360);
         RowToggle("eq", "Живой эквалайзер в свёрнутом виде", "Выключите для максимальной экономии", S.EqAnimation, v => S.EqAnimation = v);
         RowToggle("peek", "Показывать смену трека", "Коротко раскрываться с обложкой и названием", S.TrackPeek, v => S.TrackPeek = v);

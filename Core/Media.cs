@@ -193,7 +193,7 @@ public sealed class MediaService
         coverIsIcon = smallThumb || LooksLikeIcon(bmp);
         if (coverIsIcon && title.Length > 0)
         {
-            var online = await FindOnlineCoverAsync(title, artist);
+            var online = Store.S.OnlineCovers ? await FindOnlineCoverAsync(title, artist) : null;
             if (title != Title || artist != Artist) return;   // пока искали, трек сменился
             if (online != null) bmp = online;
         }

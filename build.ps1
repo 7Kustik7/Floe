@@ -91,7 +91,7 @@ try {
 
 # 3. Сборка
 Say ''
-Step 18 'Собираю Floe… в первый раз это займёт несколько минут'
+Step 18 $(if ($hasPrebuilt) { 'Устанавливаю Floe…' } else { 'Собираю Floe… в первый раз это займёт несколько минут' })
 $out = Join-Path $PSScriptRoot 'App'
 if (Test-Path $out) { Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue }
 foreach ($d in 'App_new', 'App_old') { $p = Join-Path $PSScriptRoot $d; if (Test-Path $p) { Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue } }
@@ -113,7 +113,7 @@ if ($code -eq 0) {
 }
 $exe = Join-Path $out 'Floe.exe'
 $np = Join-Path $out 'FloeStudio.exe'
-if ($code -eq 0 -and (Test-Path $exe)) {
+if ($code -eq 0 -and (Test-Path $exe) -and -not $hasPrebuilt) {   # готовую сборку не переподписываем — у неё своя подпись
     Step 88 'Подписываю tomscorp…'
     $launch = @(Get-ChildItem $PSScriptRoot -Filter 'Floe Setup.exe' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
     & (Join-Path $PSScriptRoot 'sign.ps1') -Files (@($exe, $np) + $launch) | ForEach-Object { "$_" | Out-File $log -Append -Encoding utf8; Write-Host $_ }

@@ -9,7 +9,7 @@ Remove-Item $statusFile -ErrorAction SilentlyContinue
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Floe — установка" Width="400" Height="300" WindowStartupLocation="CenterScreen"
+        Title="Floe — установка" Width="420" Height="360" WindowStartupLocation="CenterScreen"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize" ShowInTaskbar="True">
   <Border CornerRadius="14" Background="#FF17171B" BorderBrush="#FF2B2B31" BorderThickness="1" Margin="10">
     <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.55" Color="Black"/></Border.Effect>
@@ -36,7 +36,9 @@ Remove-Item $statusFile -ErrorAction SilentlyContinue
           <Button x:Name="LogBtn" Content="Открыть журнал" Padding="14,6" Margin="0,0,8,0" Background="#FF2B2B31" Foreground="White" BorderThickness="0" Cursor="Hand"/>
           <Button x:Name="OkBtn" Content="Закрыть" Padding="14,6" Background="#FF6E5CFF" Foreground="White" BorderThickness="0" Cursor="Hand"/>
         </StackPanel>
-        <TextBlock Text="tomscorp" Foreground="#FF5C5C64" FontSize="10.5" HorizontalAlignment="Center" Margin="0,18,0,0"/>
+        <TextBlock Text="Floe не собирает личные данные. Погода, тексты песен, обложки и Джарвис с вашим ключом ИИ обращаются к интернету — всё отключается в Floe Studio. Подробно — PRIVACY.md. Панель-остров вместо панели задач и автозапуск — только если вы их включите; удаление всё возвращает."
+                   Foreground="#FF7C7C86" FontSize="10" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,0"/>
+        <TextBlock Text="tomscorp · MIT" Foreground="#FF5C5C64" FontSize="10.5" HorizontalAlignment="Center" Margin="0,8,0,0"/>
       </StackPanel>
     </Grid>
   </Border>
