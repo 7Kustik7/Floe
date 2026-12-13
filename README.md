@@ -64,3 +64,9 @@ dotnet publish Notchpic\Notchpic.csproj -c Release -p:Platform=x64 -r win-x64 --
 
 © 2026 tomscorp. Все права защищены.
 Вдохновлено NotchPixel; код Floe написан с нуля.
+
+## Сторонние компоненты
+
+Скачиваются при первом включении Джарвиса:
+- Vosk и модель vosk-model-small-ru — распознавание речи на компьютере (Apache-2.0)
+- Piper и голоса ru_RU (Дмитрий, Денис, Руслан, Ирина) — нейроголос на компьютере (MIT)

@@ -43,6 +43,15 @@ public static class LocalCommands
         ("карты|карту", "https://yandex.uz/maps", "карты"),
     };
 
+    static string BrowserName(string w) => w switch
+    {
+        var x when x.StartsWith("edge") || x.StartsWith("эдж") => "Edge",
+        var x when x.StartsWith("яндекс") => "Яндекс",
+        var x when x.StartsWith("brave") || x.StartsWith("брейв") => "Brave",
+        var x when x.StartsWith("браузер") => null,
+        _ => "Chrome",
+    };
+
     static string J(object o) => JsonSerializer.Serialize(o);
     static Result R(string say, params object[] actions) => new(say, J(actions));
 
@@ -125,8 +134,58 @@ public static class LocalCommands
             string q = m.Groups[m.Groups.Count - 1].Value;
             return R("Ищу на YouTube", new { @do = "youtube", query = q });
         }
-        if ((m = Regex.Match(t, @"^(найди|загугли|поищи|погугли|найди в интернете)( в интернете| в гугле)? (.+)$", O)).Success)
-            return R("Ищу", new { @do = "search", query = m.Groups[3].Value });
+        if ((m = Regex.Match(t, @"^(найди|загугли|поищи|погугли|найди в интернете)( в интернете| в гугле)? (?!(мой |мою |мои )?(файл|папк|документ|фото|видео))(.+)$", O)).Success)
+            return R("Ищу", new { @do = "search", query = m.Groups[5].Value });
+
+        // ---- ответ на вопрос Джарвиса «какой профиль / какой аккаунт / какой файл»
+        if ((m = Regex.Match(t, @"^(открой |давай |запусти )?(перв|втор|трет|четверт|пят|1|2|3|4|5)\w*( файл| папку| вариант| пункт)?$", O)).Success && Jarvis.LastFound.Count > 0)
+        {
+            string w = m.Groups[2].Value;
+            int idx = w switch { "перв" or "1" => 0, "втор" or "2" => 1, "трет" or "3" => 2, "четверт" or "4" => 3, _ => 4 };
+            return R("Открываю", new { @do = "open_found", index = idx });
+        }
+
+        // ---- Steam: войти под другим аккаунтом
+        if ((m = Regex.Match(t, @"^(зайди|войди|залогинься|открой|запусти|переключи\w*)( в| на)? (стим|steam)( аккаунт| профиль)? (под|на|в|с)( аккаунт\w*| профил\w*| учетк\w*)? (?!библиотек|друз|загрузк|магазин|игр|главн)(.+)$", O)).Success)
+            return R("", new { @do = "steam_account", name = m.Groups[7].Value });
+        if ((m = Regex.Match(t, @"^(переключи|смени|поменяй) (аккаунт|профиль|учетку) (в |на )?(стим\w*|steam) (на )?(.+)$", O)).Success)
+            return R("", new { @do = "steam_account", name = m.Groups[6].Value });
+        if (Regex.IsMatch(t, @"^(открой|запусти|включи) (стим|steam)$", O)) return R("", new { @do = "steam_open" });
+
+        // ---- браузер в нужном профиле
+        const string Br = @"(хром|chrome|гугл хром|браузер|edge|эдж|яндекс браузер|яндекс|brave|брейв)";
+        if ((m = Regex.Match(t, @"^(открой|запусти|включи) " + Br + @" (в |на |с )?(профил\w*|аккаунт\w*|пользовател\w*) (.+)$", O)).Success)
+            return R("", new { @do = "browser_profile", name = m.Groups[5].Value, browser = BrowserName(m.Groups[2].Value) });
+        if ((m = Regex.Match(t, @"^(открой|запусти) (профил\w*|аккаунт\w*) (.+?) (в|на) " + Br + @"\w*$", O)).Success)
+            return R("", new { @do = "browser_profile", name = m.Groups[3].Value, browser = BrowserName(m.Groups[5].Value) });
+        if ((m = Regex.Match(t, @"^(открой|запусти|включи) " + Br + "$", O)).Success)
+            return R("", new { @do = "browser_open", browser = BrowserName(m.Groups[2].Value) });
+
+        // ---- файлы и папки
+        if ((m = Regex.Match(t, @"^(найди|поищи|где) (мой |мою |мои )?(файл\w*|папк\w*|документ\w*|фото\w*|видео) (.+)$", O)).Success)
+            return R("", new { @do = "find", query = m.Groups[4].Value });
+        if ((m = Regex.Match(t, @"^(открой|покажи|зайди в) (папку|файл|документ) (.+)$", O)).Success)
+            return R("", new { @do = "open", what = m.Groups[3].Value, folder = m.Groups[2].Value == "папку" });
+        if ((m = Regex.Match(t, @"^(открой|покажи|зайди в) (мои |мой )?(загрузки|скачанное|скачанные|документы|рабочий стол|изображения|картинки|фотографии|видео|музыку|скриншоты|корзину|этот компьютер|мой компьютер|компьютер|проводник|диск \S)$", O)).Success)
+            return R("", new { @do = "open", what = m.Groups[3].Value == "проводник" ? "этот компьютер" : m.Groups[3].Value, folder = true });
+
+        // ---- нажать, листать, клавиши — в активном окне
+        if ((m = Regex.Match(t, @"^(прокрути|листай|пролистай|скролл\w*|мотай)( страницу)? (вниз|вверх|ниже|выше)( еще)?$", O)).Success)
+            return R("", new { @do = "scroll", dir = m.Groups[3].Value.StartsWith("вв") || m.Groups[3].Value == "выше" ? -1 : 1 });
+        if (Regex.IsMatch(t, @"^(нажми )?(энтер|enter|ввод)$", O)) return R("", new { @do = "key", keys = "enter" });
+        if (Regex.IsMatch(t, @"^(нажми )?(эскейп|escape|esc|отмена)$", O)) return R("", new { @do = "key", keys = "esc" });
+        if (Regex.IsMatch(t, @"^(открой )?нов\w+ вкладк\w*$", O)) return R("Новая вкладка", new { @do = "key", keys = "ctrl+t" });
+        if (Regex.IsMatch(t, @"^(закрой|закрыть) вкладк\w*$", O)) return R("Закрываю вкладку", new { @do = "key", keys = "ctrl+w" });
+        if (Regex.IsMatch(t, @"^(следующ\w+|соседн\w+) вкладк\w*$", O)) return R("", new { @do = "key", keys = "ctrl+tab" });
+        if (Regex.IsMatch(t, @"^(предыдущ\w+) вкладк\w*$", O)) return R("", new { @do = "key", keys = "ctrl+shift+tab" });
+        if (Regex.IsMatch(t, @"^(обнови|перезагрузи) (страницу|вкладку)$", O)) return R("Обновляю", new { @do = "key", keys = "f5" });
+        if (Regex.IsMatch(t, @"^(вернись|назад на страницу|страница назад)$", O)) return R("", new { @do = "key", keys = "alt+left" });
+        if (Regex.IsMatch(t, @"^(переключи окно|другое окно|предыдущее окно)$", O)) return R("", new { @do = "key", keys = "alt+tab" });
+        if (Regex.IsMatch(t, @"^(на весь экран|полный экран|разверни окно)$", O)) return R("", new { @do = "key", keys = "f11" });
+        if ((m = Regex.Match(t, @"^(нажми|кликни|щелкни|тыкни)( на)?( кнопку)? (.+)$", O)).Success)
+            return R("", new { @do = "click", name = m.Groups[4].Value });
+        if ((m = Regex.Match(t, @"^(напиши|напечатай|введи) (.+)$", O)).Success)
+            return R("", new { @do = "type", text = m.Groups[2].Value });
 
         // ---- Steam, Discord и настройки Windows — сразу в нужный раздел
         if (Regex.IsMatch(t, @"(стим|steam)", O) && Regex.IsMatch(t, @"^(открой|покажи|запусти|зайди)", O))

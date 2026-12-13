@@ -27,6 +27,13 @@ public sealed class Jarvis
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(15) };
     readonly List<(string role, string text)> history = new();
 
+    /// <summary>Что нашлось по «найди файл …» — для «открой второй».</summary>
+    public static List<PcControl.Found> LastFound { get; private set; } = new();
+    string pending, pendingArg;        // Джарвис задал вопрос: «какой профиль?», «под каким аккаунтом?»
+    DateTime pendingUntil;
+    bool following, followCapture;     // слушаем продолжение разговора без «Джарвис»
+    DateTime followUntil;
+
     // ---------------------------------------------------------------- состояние и включение
     void Set(JState s)
     {
@@ -49,6 +56,7 @@ public sealed class Jarvis
             return;
         }
         if (State == JState.Off) Set(JState.Idle);
+        if (s.JarvisSpeak && s.JarvisVoice != "windows") _ = PiperVoice.EnsureAsync(s.JarvisVoice);
         bool needMic = s.JarvisWake == 0;   // для слова нужен постоянный микрофон; по клавише — только на время фразы
         if (needMic) EnsureMic();
         else if (!capturing && mic.Running) { mic.Stop(); }
@@ -159,14 +167,17 @@ public sealed class Jarvis
                 capture.Write(pcm);
                 totalMs += 100;
                 if (loud) { heardSpeech = true; silentMs = 0; speechMs += 100; } else silentMs += 100;
-                bool done = (heardSpeech && silentMs >= 700) || totalMs >= 15000 || (!heardSpeech && totalMs >= 5000);
+                int waitMs = followCapture ? Math.Max(1500, (int)(followUntil - DateTime.Now).TotalMilliseconds + totalMs) : 5000;
+                bool done = (heardSpeech && silentMs >= 700) || totalMs >= 15000 || (!heardSpeech && totalMs >= waitMs);
                 if (done)
                 {
                     capturing = false;
                     var data = capture.ToArray(); capture = null;
                     bool any = heardSpeech && speechMs >= 300;
                     if (Store.S.JarvisWake != 0) AppHost.Dq?.TryEnqueue(() => { if (!capturing) mic.Stop(); });
+                    bool wasFollow = followCapture; followCapture = false; following = false;
                     if (any) _ = Task.Run(() => Process(data, null));
+                    else if (wasFollow) Set(JState.Idle);
                     else { Set(JState.Idle); AppHost.Dq?.TryEnqueue(() => AppHost.Island?.ShowPeek("", L.T("Джарвис"), L.T("Не расслышал — попробуйте ещё раз"), Cyan, -1, null, 2000)); }
                 }
                 return;
@@ -205,6 +216,19 @@ public sealed class Jarvis
         }
         catch { return; }
         var now = DateTime.Now;
+        if (!awake && following)
+        {
+            if (now > followUntil) { following = false; if (State == JState.Listening) Set(JState.Idle); return; }
+            string said = StripWake(txt);
+            if (said.Length < 3 || Filler.IsMatch(said)) return;
+            following = false;
+            awake = true; awakeAt = now; awakeCap = new MemoryStream();
+            foreach (var b in ring) awakeCap.Write(b);
+            Heard = said; Reply = "";
+            Set(JState.Listening);
+            if (fin) VoskFinal(txt, now);
+            return;
+        }
         if (!awake)
         {
             if (State != JState.Idle || AppHost.Calls?.Active == true || !WakeRx.IsMatch(txt)) return;
@@ -237,6 +261,31 @@ public sealed class Jarvis
         awake = false;
         var data = awakeCap.ToArray(); awakeCap = null;
         _ = Task.Run(() => Process(data, null, rest));
+    }
+
+    static readonly Regex Filler = new(@"^(а|э|м|мм|ну|угу|ага|ой|эм|хм|и|да|о)$", RegexOptions.IgnoreCase);
+
+    /// <summary>После ответа — ещё немного слушать, как Алиса: можно продолжить без «Джарвис».</summary>
+    void StartFollow()
+    {
+        int secs = Store.S.JarvisFollow;
+        if (pending != null) secs = Math.Max(secs, 8);
+        if (secs <= 0 || !Store.S.Jarvis || AppHost.Calls?.Active == true) { following = false; Set(JState.Idle); return; }
+        followUntil = DateTime.Now.AddSeconds(secs);
+        if (vrec != null && Store.S.JarvisWake == 0)
+        {
+            lock (gate) { awake = false; try { vrec.Reset(); } catch { } following = true; }
+            Set(JState.Listening);
+            return;
+        }
+        if (!EnsureMic()) { Set(JState.Idle); return; }
+        lock (gate)
+        {
+            capture = new MemoryStream();
+            capturing = true; heardSpeech = false; silentMs = 0; totalMs = 0; speechMs = 0;
+            following = true; followCapture = true;
+        }
+        Set(JState.Listening);
     }
 
     static string StripWake(string t)
@@ -297,6 +346,7 @@ public sealed class Jarvis
         if (!EnsureMic()) return;
         lock (gate)
         {
+            following = false; followCapture = false;
             capture = new MemoryStream();
             if (!fromWake) foreach (var b in ring.Skip(Math.Max(0, ring.Count - 2))) capture.Write(b);
             capturing = true; heardSpeech = false; silentMs = 0; totalMs = 0; speechMs = 0;
@@ -335,6 +385,7 @@ public sealed class Jarvis
 
     async Task Process(byte[] pcm, string text, string localText = null)
     {
+        following = false;
         Set(JState.Thinking);
         var sw = Stopwatch.StartNew();
         try
@@ -345,8 +396,10 @@ public sealed class Jarvis
             if (text == null && !string.IsNullOrWhiteSpace(localText))
             {
                 Heard = localText;
+                if (Bye.IsMatch(localText.Trim())) { pending = null; Done("Обращайтесь", "", follow: false); return; }
+                if (await HandlePending(localText, allowMiss: !HasBrain || pcm == null)) return;
                 var quick = await OnUi(() => LocalCommands.Match(localText));
-                if (quick != null) { RunLocal(quick, sw); return; }
+                if (quick != null) { await RunLocal(quick, sw); return; }
                 if (!HasBrain) { Done("Эту просьбу я пока не понимаю. Для вопросов и сложных просьб добавьте бесплатный ключ ИИ в Floe Studio", Heard); return; }
             }
 
@@ -355,9 +408,12 @@ public sealed class Jarvis
             if (string.IsNullOrWhiteSpace(t)) { Done("Не расслышал — попробуйте ещё раз", ""); return; }
             Heard = t.Trim(); AppHost.Dq?.TryEnqueue(() => AppHost.Island?.Kick());
 
+            if (Bye.IsMatch(Heard)) { pending = null; Done("Обращайтесь", "", follow: false); return; }
+            if (await HandlePending(Heard, allowMiss: true)) return;
+
             // 2) быстрые команды — мгновенно, без ИИ
             var local = await OnUi(() => LocalCommands.Match(Heard));
-            if (local != null) { RunLocal(local, sw); return; }
+            if (local != null) { await RunLocal(local, sw); return; }
 
             // 3) всё остальное — умный режим
             int prov = Store.S.AiProvider;
@@ -370,14 +426,10 @@ public sealed class Jarvis
                 r = prov == 0 ? await AskGroq(Heard) : await AskGemini(Heard, null, false);
             }
             Log.Write($"джарвис: «{Heard}» → {r.say} ({sw.ElapsedMilliseconds} мс)");
-            if (r.actions.ValueKind == JsonValueKind.Array)
-            {
-                var acts = r.actions.Clone();
-                AppHost.Dq?.TryEnqueue(() => { foreach (var a in acts.EnumerateArray()) Run(a); });
-            }
-            history.Add(("user", Heard)); history.Add(("model", r.say ?? ""));
+            string said = await Execute(r.actions.ValueKind == JsonValueKind.Array ? r.actions.Clone() : default, r.say);
+            history.Add(("user", Heard)); history.Add(("model", said ?? ""));
             while (history.Count > 12) history.RemoveAt(0);
-            Done(r.say, Heard);
+            Done(said, Heard);
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
         { Done("Бесплатный лимит на сейчас закончился — попробуйте через минуту", Heard); }
@@ -388,23 +440,125 @@ public sealed class Jarvis
 
     public Task ProcessText(string text) => Process(null, text);
 
-    void RunLocal(LocalCommands.Result local, Stopwatch sw)
+    async Task RunLocal(LocalCommands.Result local, Stopwatch sw)
     {
-        using var doc = JsonDocument.Parse(local.ActionsJson);
-        var acts = doc.RootElement.Clone();
-        AppHost.Dq?.TryEnqueue(() => { foreach (var a in acts.EnumerateArray()) Run(a); });
-        Log.Write($"джарвис: «{Heard}» → быстрая команда ({sw.ElapsedMilliseconds} мс)");
-        Done(local.Say, Heard);
+        JsonElement acts;
+        using (var doc = JsonDocument.Parse(local.ActionsJson)) acts = doc.RootElement.Clone();
+        string say = await Execute(acts, local.Say);
+        Log.Write($"джарвис: «{Heard}» → быстрая команда: {say} ({sw.ElapsedMilliseconds} мс)");
+        Done(say, Heard);
     }
 
-    void Done(string say, string heard)
+    static readonly Regex Bye = new(@"^(спасибо|спс|все|всё|ничего|отбой|не надо|пока|отмена|забудь)( спасибо| джарвис)?$", RegexOptions.IgnoreCase);
+    static readonly Regex AnyChoice = new(@"^(любой|любым|любом|обычн\w*|не важно|неважно|без разницы|как обычно|основн\w*|по умолчанию|последн\w*|этот|текущ\w*|оставь\w*|так же|такой же)", RegexOptions.IgnoreCase);
+
+    /// <summary>Ответ на вопрос Джарвиса: «Работа», «под Томом», «любой».</summary>
+    async Task<bool> HandlePending(string text, bool allowMiss)
+    {
+        if (pending == null) return false;
+        if (DateTime.Now > pendingUntil) { pending = null; return false; }
+        string kind = pending, arg = pendingArg;
+        string answer = Regex.Replace(text.Trim(), @"^(давай |открой |под |на |в |профиль |аккаунт |зайди |войди |в профиль |под аккаунтом )+", "", RegexOptions.IgnoreCase).Trim();
+        bool any = AnyChoice.IsMatch(answer);
+        string say = await Task.Run(() => kind == "steam"
+            ? (any ? PcControl.OpenSteamMain() : PcControl.SwitchSteam(answer))
+            : (any ? PcControl.OpenBrowser(arg) ?? "Не нашёл браузер" : PcControl.OpenProfile(answer, arg)));
+        bool miss = say.StartsWith("Нет ");
+        if (miss && !allowMiss) return false;          // переспросим у облачного распознавания — оно точнее
+        if (miss) { pendingUntil = DateTime.Now.AddSeconds(15); Done(say + ". Какой?", Heard); return true; }
+        pending = null;
+        Done(say, Heard);
+        return true;
+    }
+
+    static readonly HashSet<string> HandsActs = new() { "open", "find", "open_found", "browser_profile", "browser_open", "steam_account", "steam_open", "click", "scroll", "key" };
+
+    /// <summary>Выполнить действия: «руки» (файлы, профили, кнопки) — сразу и с итогом вслух, остальное — в потоке интерфейса.</summary>
+    async Task<string> Execute(JsonElement acts, string say)
+    {
+        if (acts.ValueKind != JsonValueKind.Array) return say;
+        var ui = new List<JsonElement>();
+        foreach (var a in acts.EnumerateArray())
+        {
+            string d = a.TryGetProperty("do", out var dv) ? dv.GetString() ?? "" : "";
+            if (!HandsActs.Contains(d)) { ui.Add(a); continue; }
+            try
+            {
+                string msg = await Task.Run(() => Hands(d, a));
+                if (!string.IsNullOrEmpty(msg)) say = msg;
+            }
+            catch (Exception ex) { Log.Write("джарвис: " + d + " — " + ex.Message); say = "Не получилось: " + ex.Message; }
+        }
+        if (ui.Count > 0) AppHost.Dq?.TryEnqueue(() => { foreach (var a in ui) Run(a); });
+        return say;
+    }
+
+    string Hands(string d, JsonElement a)
+    {
+        string S(string n) => a.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+        int I(string n, int def) => a.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : def;
+        bool B(string n) => a.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.True;
+        switch (d)
+        {
+            case "open": return PcControl.OpenByName(S("what"), B("folder"));
+            case "find":
+            {
+                string q = S("query");
+                var f = PcControl.FindFiles(q, 5);
+                LastFound = f;
+                if (f.Count == 0) return "Не нашёл «" + q + "»";
+                if (f.Count == 1) return PcControl.OpenPath(f[0].Path) ?? "Нашёл и открываю «" + f[0].Name + "»";
+                string[] ord = { "первый", "второй", "третий", "четвёртый", "пятый" };
+                var parts = f.Take(3).Select((x, i) => ord[i] + " — " + (x.IsDir ? "папка " : "") + Path.GetFileNameWithoutExtension(x.Name) + " в " + Path.GetFileName(Path.GetDirectoryName(x.Path)));
+                return $"Нашёл {f.Count}: " + string.Join("; ", parts) + ". Какой открыть?";
+            }
+            case "open_found":
+            {
+                int i = I("index", 0);
+                if (i < 0 || i >= LastFound.Count) return "Такого варианта нет";
+                return PcControl.OpenPath(LastFound[i].Path) ?? "Открываю «" + LastFound[i].Name + "»";
+            }
+            case "browser_profile": return PcControl.OpenProfile(S("name"), S("browser") is { Length: > 0 } b ? b : null, S("url") is { Length: > 0 } u ? u : null);
+            case "browser_open":
+            {
+                string br = S("browser") is { Length: > 0 } b2 ? b2 : null;
+                var ps = PcControl.Profiles().Where(p => br == null || p.Browser.Contains(br, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (Store.S.JarvisAskProfile && ps.Count > 1)
+                {
+                    pending = "browser"; pendingArg = br ?? ps[0].Browser; pendingUntil = DateTime.Now.AddSeconds(20);
+                    return "Какой профиль? " + string.Join(", ", ps.Take(6).Select(p => p.Name));
+                }
+                return PcControl.OpenBrowser(br) ?? "Не нашёл браузер";
+            }
+            case "steam_open":
+            {
+                var accs = PcControl.SteamAccounts();
+                if (Store.S.JarvisAskProfile && accs.Count > 1)
+                {
+                    var cur = PcControl.SteamCurrent();
+                    pending = "steam"; pendingArg = null; pendingUntil = DateTime.Now.AddSeconds(20);
+                    if (cur != null) PcControl.OpenSteamMain();
+                    return (cur != null ? "Сейчас вы в «" + cur.Persona + "». " : "") + "Под каким аккаунтом? " + string.Join(", ", accs.Take(6).Select(x => x.Persona));
+                }
+                return PcControl.OpenSteamMain();
+            }
+            case "steam_account": pending = null; return PcControl.SwitchSteam(S("name"));
+            case "click": { string r = PcControl.Click(S("name"), B("right")); return r.StartsWith("Нажимаю") ? "" : r; }
+            case "scroll": { int dir = I("dir", 1); RemoteInput.Scroll((dir < 0 ? 1 : -1) * Math.Clamp(I("amount", 5), 1, 10)); return ""; }
+            case "key": return RemoteInput.Combo(S("keys")) ? "" : "Не знаю такой клавиши";
+        }
+        return null;
+    }
+
+    void Done(string say, string heard, bool follow = true)
     {
         Reply = say ?? "";
-        if (string.IsNullOrWhiteSpace(Reply)) { Set(JState.Idle); return; }
+        if (string.IsNullOrWhiteSpace(Reply)) { if (follow) AppHost.Dq?.TryEnqueue(StartFollow); else Set(JState.Idle); return; }
         AppHost.Dq?.TryEnqueue(() =>
         {
             int ms = Math.Clamp(Reply.Length * 75, 3500, 14000);
             AppHost.Island?.ShowPeek("", string.IsNullOrWhiteSpace(heard) ? L.T("Джарвис") : "«" + heard + "»", Reply, Cyan, -1, null, ms);
+            followNext = follow;
             Say(Reply, true);
         });
     }
@@ -440,6 +594,17 @@ public sealed class Jarvis
 - {"do":"close_window"} — закрыть активное окно
 - {"do":"island","tab":"music|widgets|clipboard|launcher|controls|system|alerts|agents"} — открыть вкладку островка
 - {"do":"type","text":"..."} — напечатать текст в активное окно
+- {"do":"open","what":"загрузки|документы|рабочий стол|диск D|<имя файла или папки>","folder":true|false} — открыть папку или файл по имени (сам найдёт)
+- {"do":"find","query":"..."} — найти файлы и папки по имени и перечислить пользователю
+- {"do":"open_found","index":0} — открыть один из найденных (0 — первый)
+- {"do":"browser_open","browser":"Chrome|Edge|Яндекс"} — открыть браузер (спросит профиль, если их несколько)
+- {"do":"browser_profile","browser":"Chrome","name":"<профиль>","url":"https://... (необязательно)"} — открыть браузер в нужном профиле
+- {"do":"steam_open"} — открыть Steam (спросит аккаунт, если их несколько)
+- {"do":"steam_account","name":"<аккаунт>"} — войти в Steam под нужным аккаунтом
+- {"do":"click","name":"<надпись кнопки>"} — нажать кнопку, ссылку, вкладку или пункт меню в активном окне
+- {"do":"scroll","dir":1|-1} — листать вниз (1) или вверх (-1)
+- {"do":"key","keys":"enter|esc|tab|ctrl+t|ctrl+w|alt+left|alt+tab|f5|..."} — нажать клавиши
+Профили, аккаунты и найденные файлы — в блоке «Сейчас»; выбирай по смыслу и похожему звучанию (имя могли сказать по-русски: «томс» = «Toms»).
 Если делать ничего не нужно — "actions": [].
 """;
     }
@@ -460,6 +625,17 @@ public sealed class Jarvis
         if (AppHost.Calls?.Active == true) sb.Append($"Идёт звонок в {AppHost.Calls.App}. ");
         string fg = Native.TitleOf(Native.GetForegroundWindow());
         if (fg.Length > 0) sb.Append($"Активное окно: «{fg}». ");
+        try
+        {
+            var prof = PcControl.Profiles();
+            foreach (var g in prof.GroupBy(p => p.Browser)) sb.Append($"Профили {g.Key}: {string.Join(", ", g.Select(p => p.Name))}. ");
+            var accs = PcControl.SteamAccounts();
+            if (accs.Count > 0) sb.Append($"Аккаунты Steam: {string.Join(", ", accs.Select(a => a.Persona + " (" + a.Login + ")"))}. ");
+            if (LastFound.Count > 0) sb.Append("Последний поиск файлов: " + string.Join("; ", LastFound.Select((f, i) => i + ") " + f.Name))).Append(". ");
+            var btn = Task.Run(() => PcControl.ClickableNames(40));
+            if (btn.Wait(600) && btn.Result.Count > 0) sb.Append("Можно нажать в активном окне: " + string.Join(", ", btn.Result.Select(n => "«" + n + "»"))).Append(". ");
+        }
+        catch { }
         return sb.ToString();
     }
 
@@ -703,6 +879,7 @@ public sealed class Jarvis
 
     public void StopSpeaking()
     {
+        followNext = false;
         try { voice?.Pause(); } catch { }
         if (State == JState.Speaking) Set(JState.Idle);
     }
@@ -710,9 +887,28 @@ public sealed class Jarvis
     /// <summary>Сказать вслух (голосом Windows). wait: вернуть состояние «ожидание», когда договорит.</summary>
     public async void Say(string text, bool fromReply)
     {
-        if (!Store.S.JarvisSpeak || string.IsNullOrWhiteSpace(text)) { if (fromReply) Set(JState.Idle); return; }
+        if (!Store.S.JarvisSpeak || string.IsNullOrWhiteSpace(text)) { if (fromReply) EndReply(); return; }
         try
         {
+            string vid = Store.S.JarvisVoice ?? "windows";
+            if (vid != "windows" && L.Lang != "en")
+            {
+                if (PiperVoice.Ready(vid))
+                {
+                    string wav = await PiperVoice.Synthesize(vid, text);
+                    if (wav != null)
+                    {
+                        voice ??= new Windows.Media.Playback.MediaPlayer();
+                        voice.CommandManager.IsEnabled = false;
+                        voice.MediaEnded -= OnVoiceEnded; voice.MediaEnded += OnVoiceEnded;
+                        voice.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(wav));
+                        Set(JState.Speaking);
+                        voice.Play();
+                        return;
+                    }
+                }
+                else _ = PiperVoice.EnsureAsync(vid);   // пока голос качается — говорим голосом Windows
+            }
             synth ??= new Windows.Media.SpeechSynthesis.SpeechSynthesizer();
             string want = L.Lang == "en" ? "en" : "ru";   // узбекского голоса в Windows нет — читает русский
             var voices = Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices.Where(v => v.Language.StartsWith(want, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -721,7 +917,7 @@ public sealed class Jarvis
             if (pick == null)
             {
                 if (!voiceWarned) { voiceWarned = true; Log.Write("джарвис: в Windows нет голоса для языка " + want); AppHost.Island?.ShowPeek("", L.T("Джарвис"), L.T("В Windows нет русского голоса — добавьте его: Параметры → Время и язык → Речь"), Cyan, -1, null, 6000); }
-                if (fromReply) Set(JState.Idle);
+                if (fromReply) EndReply();
                 return;
             }
             synth.Voice = pick;
@@ -734,10 +930,17 @@ public sealed class Jarvis
             Set(JState.Speaking);
             voice.Play();
         }
-        catch (Exception ex) { Log.Write("джарвис: голос — " + ex.Message); if (fromReply) Set(JState.Idle); }
+        catch (Exception ex) { Log.Write("джарвис: голос — " + ex.Message); if (fromReply) EndReply(); }
     }
 
-    void OnVoiceEnded(Windows.Media.Playback.MediaPlayer p, object o) { if (State == JState.Speaking) Set(JState.Idle); }
+    bool followNext;
+    void EndReply()
+    {
+        bool f = followNext; followNext = false;
+        if (f) AppHost.Dq?.TryEnqueue(StartFollow); else Set(JState.Idle);
+    }
+
+    void OnVoiceEnded(Windows.Media.Playback.MediaPlayer p, object o) { if (State == JState.Speaking) EndReply(); }
 
     public void Shutdown() { StopWake(); mic.Stop(); try { voice?.Dispose(); } catch { } }
 }

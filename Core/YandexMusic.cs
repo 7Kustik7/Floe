@@ -292,6 +292,33 @@ public static class RemoteInput
         ["pgup"] = new ushort[] { 0x21 }, ["pgdn"] = new ushort[] { 0x22 }, ["b"] = new ushort[] { 0x42 }, ["copy"] = new ushort[] { 0x11, 0x43 }, ["paste"] = new ushort[] { 0x11, 0x56 },
     };
 
+    static readonly Dictionary<string, ushort> Mods = new() { ["ctrl"] = 0x11, ["shift"] = 0x10, ["alt"] = 0x12, ["win"] = 0x5B };
+
+    /// <summary>Сочетание вида «ctrl+shift+tab», «alt+left», «f5», «ctrl+t».</summary>
+    public static bool Combo(string combo)
+    {
+        var parts = (combo ?? "").ToLowerInvariant().Replace(" ", "").Split('+', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return false;
+        if (parts.Length == 1 && Keys.ContainsKey(parts[0])) return Press(parts[0]);
+        var ks = new List<ushort>();
+        foreach (var p in parts)
+        {
+            if (Mods.TryGetValue(p, out var mk)) ks.Add(mk);
+            else if (Keys.TryGetValue(p, out var arr) && arr.Length == 1) ks.Add(arr[0]);
+            else if (p.Length == 1 && char.IsLetterOrDigit(p[0]) && p[0] < 128) ks.Add(char.ToUpperInvariant(p[0]));
+            else if (p.Length is 2 or 3 && p[0] == 'f' && int.TryParse(p[1..], out int fn) && fn is >= 1 and <= 12) ks.Add((ushort)(0x6F + fn));
+            else if (p == "delete" || p == "del") ks.Add(0x2E);
+            else if (p == "home") ks.Add(0x24);
+            else if (p == "end") ks.Add(0x23);
+            else return false;
+        }
+        var list = new List<INPUT>();
+        foreach (var k in ks) list.Add(Key(k, false));
+        for (int i = ks.Count - 1; i >= 0; i--) list.Add(Key(ks[i], true));
+        Send(list.ToArray());
+        return true;
+    }
+
     public static bool Press(string name)
     {
         if (!Keys.TryGetValue(name, out var ks)) return false;

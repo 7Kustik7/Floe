@@ -131,6 +131,9 @@ public class AppSettings
     public bool JarvisSpeak { get; set; } = true;
     public bool JarvisMale { get; set; } = true;
     public bool JarvisChime { get; set; } = true;
+    public string JarvisVoice { get; set; } = "dmitri";   // нейроголос Piper: dmitri, denis, ruslan, irina; "windows" — голос Windows
+    public int JarvisFollow { get; set; } = 5;             // сколько секунд слушать продолжение после ответа (0 — не слушать)
+    public bool JarvisAskProfile { get; set; } = true;     // спрашивать профиль Chrome и аккаунт Steam, если их несколько
 
     // ---- Яндекс Музыка: токен для лайков без окна плеера ----
     public string YmToken { get; set; } = "";
@@ -241,7 +244,7 @@ public class AppSettings
 
     public void Fix()
     {
-        TabOrder ??= new(); TabsOff ??= new(); GameApps ??= new(); GameIgnore ??= new(); WallpaperPath ??= ""; PhoneToken ??= ""; YmToken ??= ""; GeminiKey ??= ""; GroqKey ??= ""; KeyJarvis ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); JarvisWake = Math.Clamp(JarvisWake, 0, 1); AiProvider = Math.Clamp(AiProvider, 0, 1); WallpaperFit = Math.Clamp(WallpaperFit, 0, 2); WallpaperVolume = Math.Clamp(WallpaperVolume, 0, 100); StreamMode = Math.Clamp(StreamMode, 0, 2); PhonePort = Math.Clamp(PhonePort, 1024, 65000); SnapKey = Math.Clamp(SnapKey, 0, 3); SnapLayout = Math.Clamp(SnapLayout, 0, 5); ExcludedApps ??= new(); WidgetList ??= new(); LauncherPins ??= new(); LauncherUsage ??= new(); IslandScalePct = Math.Clamp(IslandScalePct, 80, 130); ProgressStyle = Math.Clamp(ProgressStyle, 0, 8); ProgressColor = Math.Clamp(ProgressColor, 0, 2); ProgressThickness = Math.Clamp(ProgressThickness, 2, 6);
+        TabOrder ??= new(); TabsOff ??= new(); GameApps ??= new(); GameIgnore ??= new(); WallpaperPath ??= ""; PhoneToken ??= ""; YmToken ??= ""; GeminiKey ??= ""; GroqKey ??= ""; KeyJarvis ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); JarvisWake = Math.Clamp(JarvisWake, 0, 1); JarvisVoice ??= "dmitri"; JarvisFollow = Math.Clamp(JarvisFollow, 0, 20); AiProvider = Math.Clamp(AiProvider, 0, 1); WallpaperFit = Math.Clamp(WallpaperFit, 0, 2); WallpaperVolume = Math.Clamp(WallpaperVolume, 0, 100); StreamMode = Math.Clamp(StreamMode, 0, 2); PhonePort = Math.Clamp(PhonePort, 1024, 65000); SnapKey = Math.Clamp(SnapKey, 0, 3); SnapLayout = Math.Clamp(SnapLayout, 0, 5); ExcludedApps ??= new(); WidgetList ??= new(); LauncherPins ??= new(); LauncherUsage ??= new(); IslandScalePct = Math.Clamp(IslandScalePct, 80, 130); ProgressStyle = Math.Clamp(ProgressStyle, 0, 8); ProgressColor = Math.Clamp(ProgressColor, 0, 2); ProgressThickness = Math.Clamp(ProgressThickness, 2, 6);
         if (WidgetSlot > 0) { int i = WidgetList.IndexOf("calendar"); string w = WidgetSlot == 1 ? "net" : WidgetSlot == 2 ? "countdown" : "quote"; if (i >= 0) WidgetList[i] = w; else WidgetList.Add(w); WidgetSlot = 0; } WidgetSlot = Math.Clamp(WidgetSlot, 0, 3); CountdownTitle ??= ""; Pinned ??= new(); Todos ??= new(); Clocks ??= new(); DockPinned ??= new();
         TabOrder = TabOrder.Where(t => AllTabs.Contains(t)).Distinct().ToList();
         foreach (var t in AllTabs) if (!TabOrder.Contains(t)) TabOrder.Add(t);
