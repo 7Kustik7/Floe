@@ -185,6 +185,7 @@ public sealed class MusicModule : ModuleBase
         float hv = ui.Hov("seek");
         float px = bar.Left + bar.Width * frac;
         if (M.Playing) wavePhase += dt * 6f;
+        if (M.Playing && Store.S.BeatSync) ProgressBar.Feed(AppHost.Audio?.OutputLevel() ?? 0, dt);
         ProgressBar.Draw(c, bar, by, px, M.Playing, wavePhase, hv, t.Text);
         var z = ui.Add(bar, "seek");
         z.Drag = (mx, my) =>

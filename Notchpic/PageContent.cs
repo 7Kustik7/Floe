@@ -77,8 +77,9 @@ public sealed partial class MainWindow
 
         Group("Полоса музыки");
         Block(64, "полоса музыки прогресс волна линия точки столбики", DrawProgressPreview);
-        Block(((ProgressBar.Names.Length + 2) / 3) * 58, "стиль полосы волна линия точки столбики комета сердечки неон пульс звёзды", DrawProgressStyles);
+        Block(((ProgressBar.Names.Length + 2) / 3) * 58, "стиль полосы волна линия точки столбики комета сердечки неон пульс звёзды бит", DrawProgressStyles);
         RowSeg("pcolor", "Цвет", null, new[] { "Белый", "Акцент", "Обложка" }, S.ProgressColor, i => S.ProgressColor = i, 330);
+        RowToggle("pbeat", "Под бит", "Полоса двигается в такт тому, что играет: громче музыка — выше волна, на ударах — всплески", S.BeatSync, v => S.BeatSync = v);
         RowSlider("pthick", "Толщина", null, S.ProgressThickness, 2, 6, 0.5f, v => v.ToString("0.#") + " px", v => S.ProgressThickness = v);
 
         Group("Тема");

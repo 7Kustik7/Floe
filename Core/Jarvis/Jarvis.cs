@@ -65,6 +65,7 @@ public sealed class Jarvis
         {
             if (!VoskEngine.Ready || !Store.S.Jarvis) return;
             if (vrec == null) { vrec = VoskEngine.NewRecognizer(); }
+            if (grec == null) { try { grec = VoskEngine.NewGrammarRecognizer(NoName.Keys); } catch (Exception ex) { Log.Write("джарвис: команды без имени — " + ex.Message); } }
             if (Store.S.JarvisWake == 0) { StopWake(); WakeInfo = "на компьютере (Vosk)"; Log.Write("джарвис: слово «Джарвис» слушаю на компьютере, без интернета"); }
         }));
         if (s.JarvisWake == 0) { if (vrec == null) _ = StartWake(); } else StopWake();
@@ -161,7 +162,13 @@ public sealed class Jarvis
         lock (gate)
         {
             ring.Enqueue(pcm); while (ring.Count > 6) ring.Dequeue();
-            if (vrec != null && Store.S.JarvisWake == 0 && !capturing) { VoskFrame(pcm); return; }
+            if (vrec != null && Store.S.JarvisWake == 0 && !capturing)
+            {
+                bool quiet = State == JState.Idle && !awake && !following && Store.S.JarvisNoName && AppHost.Calls?.Active != true;
+                if (grec != null) { if (quiet) GrammarFrame(pcm); else grecDirty = true; }
+                VoskFrame(pcm);
+                return;
+            }
             if (capturing)
             {
                 capture.Write(pcm);
@@ -198,6 +205,50 @@ public sealed class Jarvis
                 }
             }
         }
+    }
+
+    // ---------------------------------------------------------------- команды без имени, как у Алисы
+    // Распознаватель знает только эти фразы — всё прочее для него «[unk]», поэтому разговоры в комнате его не трогают.
+    static readonly Dictionary<string, string> NoName = new()
+    {
+        ["играй"] = "играй", ["продолжи"] = "играй", ["продолжай"] = "играй", ["включи музыку"] = "играй",
+        ["пауза"] = "пауза", ["стоп"] = "пауза", ["хватит"] = "пауза", ["останови"] = "пауза", ["поставь на паузу"] = "пауза",
+        ["дальше"] = "следующий трек", ["следующий"] = "следующий трек", ["следующая"] = "следующий трек", ["следующий трек"] = "следующий трек", ["следующая песня"] = "следующий трек", ["переключи"] = "следующий трек",
+        ["предыдущий"] = "предыдущий трек", ["предыдущий трек"] = "предыдущий трек", ["верни трек"] = "предыдущий трек",
+        ["громче"] = "громче", ["погромче"] = "громче", ["еще громче"] = "громче", ["сделай громче"] = "громче", ["сделай погромче"] = "громче",
+        ["тише"] = "тише", ["потише"] = "тише", ["еще тише"] = "тише", ["сделай тише"] = "тише", ["сделай потише"] = "тише",
+        ["лайк"] = "лайк", ["дизлайк"] = "дизлайк",
+        ["выключи звук"] = "выключи звук", ["включи звук"] = "включи звук",
+    };
+
+    Vosk.VoskRecognizer grec;
+    bool grecDirty;
+    DateTime lastNoName;
+
+    void GrammarFrame(byte[] pcm)
+    {
+        try
+        {
+            if (grecDirty) { grec.Reset(); grecDirty = false; }
+            if (!grec.AcceptWaveform(pcm, pcm.Length)) return;
+            var (txt, conf) = VoskEngine.TextConf(grec.Result());
+            txt = txt.Trim();
+            // только чистая фраза целиком: без лишних слов вокруг и с уверенным распознаванием
+            if (txt.Length == 0 || txt.Contains("[unk]") || conf < 0.85 || !NoName.TryGetValue(txt, out var cmd)) return;
+            if ((DateTime.Now - lastNoName).TotalMilliseconds < 700) return;
+            lastNoName = DateTime.Now;
+            Log.Write($"джарвис: без имени «{txt}» ({conf:0.00})");
+            AppHost.Dq?.TryEnqueue(async () =>
+            {
+                var r = LocalCommands.Match(cmd);
+                if (r == null) return;
+                JsonElement acts;
+                using (var doc = JsonDocument.Parse(r.ActionsJson)) acts = doc.RootElement.Clone();
+                await Execute(acts, r.Say);
+                AppHost.Island?.ShowPeek("", L.T("Джарвис"), r.Say, Cyan, -1, null, 1200);
+            });
+        }
+        catch { }
     }
 
     // ---------------------------------------------------------------- Vosk: слово и команда на компьютере

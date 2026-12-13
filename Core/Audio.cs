@@ -345,6 +345,38 @@ namespace MyNotch.Core
             catch { return 0; }
         }
 
+        IAudioMeterInformation outMeter;
+        string outMeterId = "";
+        long outCheckedAt;
+
+        /// <summary>Что сейчас звучит из колонок (0..1) — для полосы «под бит».</summary>
+        public float OutputLevel()
+        {
+            if (en == null) return 0;
+            try
+            {
+                long now = Environment.TickCount64;
+                if (outMeter == null || now - outCheckedAt > 2000)
+                {
+                    outCheckedAt = now;
+                    IMMDevice m;
+                    if (en.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out m) != 0 || m == null) return 0;
+                    string id; m.GetId(out id);
+                    if (id != outMeterId || outMeter == null)
+                    {
+                        Guid iid = typeof(IAudioMeterInformation).GUID;
+                        object o;
+                        if (m.Activate(ref iid, 23, IntPtr.Zero, out o) != 0 || o == null) return 0;
+                        outMeter = (IAudioMeterInformation)o;
+                        outMeterId = id;
+                    }
+                }
+                float p; outMeter.GetPeakValue(out p);
+                return p;
+            }
+            catch { outMeter = null; return 0; }
+        }
+
         public bool SetDefaultOutput(string id)
         {
             try

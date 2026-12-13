@@ -62,6 +62,31 @@ public static class VoskEngine
 
     public static Vosk.VoskRecognizer NewRecognizer() => model == null ? null : new Vosk.VoskRecognizer(model, MicRecorder.Rate);
 
+    /// <summary>Распознаватель только для коротких фраз из списка — для команд без «Джарвис».</summary>
+    public static Vosk.VoskRecognizer NewGrammarRecognizer(IEnumerable<string> phrases)
+    {
+        if (model == null) return null;
+        var list = phrases.Append("[unk]").ToArray();
+        var r = new Vosk.VoskRecognizer(model, MicRecorder.Rate, JsonSerializer.Serialize(list));
+        r.SetWords(true);
+        return r;
+    }
+
+    /// <summary>Текст и средняя уверенность распознавания.</summary>
+    public static (string text, double conf) TextConf(string json)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(json);
+            string t = d.RootElement.TryGetProperty("text", out var tv) ? tv.GetString() ?? "" : "";
+            double sum = 0; int n = 0;
+            if (d.RootElement.TryGetProperty("result", out var rs) && rs.ValueKind == JsonValueKind.Array)
+                foreach (var w in rs.EnumerateArray()) if (w.TryGetProperty("conf", out var c)) { sum += c.GetDouble(); n++; }
+            return (t, n > 0 ? sum / n : 1);
+        }
+        catch { return ("", 0); }
+    }
+
     public static string Text(string json, bool partial)
     {
         try
