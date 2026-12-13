@@ -52,6 +52,11 @@ public sealed class Jarvis
         if (!s.Jarvis)
         {
             StopWake(); mic.Stop(); mic.Frame -= OnFrame;
+            // выключили — освобождаем модель речи и голос
+            lock (gate) { try { vrec?.Dispose(); } catch { } vrec = null; }
+            VoskEngine.Unload();
+            try { synth?.Dispose(); } catch { } synth = null;
+            Power.Trim();
             if (State != JState.Off) Set(JState.Off);
             return;
         }
@@ -60,12 +65,19 @@ public sealed class Jarvis
         bool needMic = s.JarvisWake == 0;   // для слова нужен постоянный микрофон; по клавише — только на время фразы
         if (needMic) EnsureMic();
         else if (!capturing && mic.Running) { mic.Stop(); }
+        // лёгкий режим: зовут только клавишей и есть ключ ИИ — модель речи в памяти не держим (~100+ МБ),
+        // фразу распознаёт облако, а быстрые команды всё равно выполняются без ИИ
+        if (s.JarvisWake == 1 && HasBrain)
+        {
+            StopWake();
+            if (VoskEngine.Ready) { lock (gate) { try { vrec?.Dispose(); } catch { } vrec = null; } VoskEngine.Unload(); Power.Trim(); Log.Write("джарвис: лёгкий режим — модель речи выгружена"); }
+            return;
+        }
         // распознавание на компьютере: слово «Джарвис» и быстрые команды — мгновенно и без интернета
         _ = VoskEngine.EnsureAsync().ContinueWith(_ => AppHost.Dq?.TryEnqueue(() =>
         {
             if (!VoskEngine.Ready || !Store.S.Jarvis) return;
             if (vrec == null) { vrec = VoskEngine.NewRecognizer(); }
-            if (grec == null) { try { grec = VoskEngine.NewGrammarRecognizer(NoName.Keys); } catch (Exception ex) { Log.Write("джарвис: команды без имени — " + ex.Message); } }
             if (Store.S.JarvisWake == 0) { StopWake(); WakeInfo = "на компьютере (Vosk)"; Log.Write("джарвис: слово «Джарвис» слушаю на компьютере, без интернета"); }
         }));
         if (s.JarvisWake == 0) { if (vrec == null) _ = StartWake(); } else StopWake();
@@ -164,9 +176,39 @@ public sealed class Jarvis
             ring.Enqueue(pcm); while (ring.Count > 6) ring.Dequeue();
             if (vrec != null && Store.S.JarvisWake == 0 && !capturing)
             {
-                bool quiet = State == JState.Idle && !awake && !following && Store.S.JarvisNoName && AppHost.Calls?.Active != true;
-                if (grec != null) { if (quiet) GrammarFrame(pcm); else grecDirty = true; }
+                // экономия: в тишине распознавание не крутим — память и процессор не тратятся
+                if (loud) quietMs = 0; else quietMs += 100;
+                bool busy = awake || following || State != JState.Idle;
+                if (!busy && quietMs > 3000)
+                {
+                    if (!voskPaused)
+                    {
+                        voskPaused = true;
+                        try { vrec.Reset(); } catch { }
+                        // раз в 10 минут пересоздаём распознаватель — его внутренние кэши не растут без конца
+                        if ((DateTime.Now - vrecBorn).TotalMinutes > 10)
+                        {
+                            try { var old = vrec; vrec = VoskEngine.NewRecognizer() ?? old; if (vrec != old) old.Dispose(); } catch { }
+                            vrecBorn = DateTime.Now;
+                            Power.Trim();
+                        }
+                    }
+                    return;
+                }
+                if (voskPaused)
+                {
+                    voskPaused = false;
+                    // подаём последние ~0,6 с, чтобы не обрезать начало слова
+                    foreach (var b in ring) VoskFrame(b);
+                    return;
+                }
                 VoskFrame(pcm);
+                // и под музыку: между фразами, раз в 10 минут, — свежий распознаватель
+                if (lastFinal && !busy && (DateTime.Now - vrecBorn).TotalMinutes > 10)
+                {
+                    try { var old = vrec; vrec = VoskEngine.NewRecognizer() ?? old; if (vrec != old) old.Dispose(); } catch { }
+                    vrecBorn = DateTime.Now;
+                }
                 return;
             }
             if (capturing)
@@ -250,28 +292,10 @@ public sealed class Jarvis
         });
     }
 
-    Vosk.VoskRecognizer grec;
-    bool grecDirty;
     DateTime lastNoName;
-
-    bool grecErrLogged;
-    DateTime grecLogAt;
-
-    void GrammarFrame(byte[] pcm)
-    {
-        try
-        {
-            if (grecDirty) { grec.Reset(); grecDirty = false; }
-            if (!grec.AcceptWaveform(pcm, pcm.Length)) return;
-            var (raw, conf) = VoskEngine.TextConf(grec.Result());
-            string txt = NormPhrase(raw.Replace("[unk]", " "));
-            if (txt.Length == 0) return;
-            bool clean = !raw.Contains("[unk]");
-            if (NoName.TryGetValue(txt, out var cmd) && clean && conf >= 0.7) { NoNameRun(txt, cmd, $"список, {conf:0.00}"); return; }
-            if ((DateTime.Now - grecLogAt).TotalSeconds > 20) { grecLogAt = DateTime.Now; Log.Write($"джарвис: без имени — не взяла «{raw}» ({conf:0.00})"); }
-        }
-        catch (Exception ex) { if (!grecErrLogged) { grecErrLogged = true; Log.Write("джарвис: команды без имени — " + ex.Message); } }
-    }
+    int quietMs;
+    bool voskPaused, lastFinal;
+    DateTime vrecBorn = DateTime.Now;
 
     // ---------------------------------------------------------------- Vosk: слово и команда на компьютере
     Vosk.VoskRecognizer vrec;
@@ -285,6 +309,7 @@ public sealed class Jarvis
         try
         {
             fin = vrec.AcceptWaveform(pcm, pcm.Length);
+            lastFinal = fin;
             txt = fin ? VoskEngine.Text(vrec.Result(), false) : VoskEngine.Text(vrec.PartialResult(), true);
         }
         catch { return; }

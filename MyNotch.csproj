@@ -28,8 +28,8 @@
     <SatelliteResourceLanguages>ru;en</SatelliteResourceLanguages>
     <DebugType>none</DebugType>
     <NoWarn>$(NoWarn);CA1416;CS4014;CS1998;CS0649;CS0169;CS0414;CS8981;CS0618</NoWarn>
-    <Version>4.34.0</Version>
-    <FileVersion>4.34.0.0</FileVersion>
+    <Version>4.35.0</Version>
+    <FileVersion>4.35.0.0</FileVersion>
     <Company>tomscorp</Company>
     <Authors>tomscorp</Authors>
     <Product>Floe</Product>
@@ -57,5 +57,10 @@
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="2.88.9" />
     <PackageReference Include="System.Management" Version="8.0.0" />
+  </ItemGroup>
+  <!-- сборщик мусора бережёт память: чаще уплотняет кучу и не держит лишнее -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+    <RuntimeHostConfigurationOption Include="System.GC.RetainVM" Value="false" />
   </ItemGroup>
 </Project>

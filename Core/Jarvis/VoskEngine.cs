@@ -62,14 +62,11 @@ public static class VoskEngine
 
     public static Vosk.VoskRecognizer NewRecognizer() => model == null ? null : new Vosk.VoskRecognizer(model, MicRecorder.Rate);
 
-    /// <summary>Распознаватель только для коротких фраз из списка — для команд без «Джарвис».</summary>
-    public static Vosk.VoskRecognizer NewGrammarRecognizer(IEnumerable<string> phrases)
+    /// <summary>Выгрузить модель из памяти (Джарвис выключен).</summary>
+    public static void Unload()
     {
-        if (model == null) return null;
-        var list = phrases.Append("[unk]").ToArray();
-        var r = new Vosk.VoskRecognizer(model, MicRecorder.Rate, JsonSerializer.Serialize(list));
-        r.SetWords(true);
-        return r;
+        try { model?.Dispose(); } catch { }
+        model = null; loading = null;
     }
 
     /// <summary>Текст и средняя уверенность распознавания.</summary>
