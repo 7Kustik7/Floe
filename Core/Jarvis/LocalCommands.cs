@@ -66,6 +66,11 @@ public static class LocalCommands
         Match m;
 
         // ---- музыка
+        if (Regex.IsMatch(t, @"^(перемешай|вперемешку|включи перемешивание|случайный порядок)$", O)) return R("Перемешиваю", new { @do = "media", cmd = "shuffle" });
+        if (Regex.IsMatch(t, @"^(повтор|повторяй|на повтор|поставь на повтор|включи повтор)$", O)) return R("Режим повтора", new { @do = "media", cmd = "repeat" });
+        if (Regex.IsMatch(t, @"^(громкость )?(на )?(полную|максимум)$|^максимальная громкость$", O)) return R("Громкость 100%", new { @do = "volume", level = 100 });
+        if (Regex.IsMatch(t, @"^(заново|еще раз)$", O)) return R("С начала", new { @do = "media", cmd = "seek", to = 0 });
+
         // ---- перемотка
         if (Regex.IsMatch(t, @"^((перемотай|включи|поставь|верни)( трек| песню)? (на |в )?начало|с начала|сначала)$", O)) return R("С начала", new { @do = "media", cmd = "seek", to = 0 });
         if ((m = Regex.Match(t, @"^(перемотай|промотай|поставь|включи) (на |с )?(\d{1,2})[ :](\d{2})$", O)).Success)
@@ -86,10 +91,10 @@ public static class LocalCommands
             return R(back ? $"Назад на {secs} с" : $"Вперёд на {secs} с", new { @do = "media", cmd = "seek", delta = back ? -secs : secs });
         }
 
-        if (Regex.IsMatch(t, @"^(следующ\w*( трек| песн\w*)?|дальше|переключи( трек| песн\w*)?|скип|next)$", O)) return R("Следующий трек", new { @do = "media", cmd = "next" });
-        if (Regex.IsMatch(t, @"^(предыдущ\w*( трек| песн\w*)?|назад|верни( трек| песн\w*)?|прошл\w+ (трек|песн\w*))$", O)) return R("Предыдущий трек", new { @do = "media", cmd = "prev" });
-        if (Regex.IsMatch(t, @"^(пауза|стоп|останови\w*( музыку)?|поставь на паузу|хватит|выключи музыку)$", O)) return R("Пауза", new { @do = "media", cmd = "pause" });
-        if (Regex.IsMatch(t, @"^(играй|продолжи\w*|включи музыку|play|воспроизвед\w+|сними с паузы)$", O)) return R("Продолжаю", new { @do = "media", cmd = "play" });
+        if (Regex.IsMatch(t, @"^(следующ\w*( трек| песн\w*)?|дальше|переключи( трек| песн\w*)?|скип|next|некст|пропусти( трек| песн\w*)?|другую( песню)?|другой трек|включи (другую|следующ\w*)( песню| трек)?)$", O)) return R("Следующий трек", new { @do = "media", cmd = "next" });
+        if (Regex.IsMatch(t, @"^(предыдущ\w*( трек| песн\w*)?|назад|верни( трек| песн\w*)?|вернись|прошл\w+( трек| песн\w*)?|включи (предыдущ|прошл)\w*( трек| песн\w*)?)$", O)) return R("Предыдущий трек", new { @do = "media", cmd = "prev" });
+        if (Regex.IsMatch(t, @"^(пауза|стоп|стой|замри|останови\w*( музыку)?|поставь на паузу|хватит|выключи музыку)$", O)) return R("Пауза", new { @do = "media", cmd = "pause" });
+        if (Regex.IsMatch(t, @"^(играй|играть|плей|продолжи\w*|включи музыку|включи|play|воспроизвед\w+|сними с паузы)$", O)) return R("Продолжаю", new { @do = "media", cmd = "play" });
         if (Regex.IsMatch(t, @"^(лайк|нравится|мне нравится|поставь лайк|в избранное|лайкни)$", O)) return R("Лайк поставлен", new { @do = "media", cmd = "like" });
         if (Regex.IsMatch(t, @"^(дизлайк|не нравится|поставь дизлайк|убери (этот )?трек)$", O)) return R("Убираю", new { @do = "media", cmd = "dislike" });
         if (Regex.IsMatch(t, @"(что|какая) (сейчас )?(играет|за песня|песня)", O))

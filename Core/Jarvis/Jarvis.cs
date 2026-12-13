@@ -183,7 +183,7 @@ public sealed class Jarvis
                     bool any = heardSpeech && speechMs >= 300;
                     if (Store.S.JarvisWake != 0) AppHost.Dq?.TryEnqueue(() => { if (!capturing) mic.Stop(); });
                     bool wasFollow = followCapture; followCapture = false; following = false;
-                    if (any) _ = Task.Run(() => Process(data, null));
+                    if (any) _ = Task.Run(() => Process(data, null, null, wasFollow));
                     else if (wasFollow) Set(JState.Idle);
                     else { Set(JState.Idle); AppHost.Dq?.TryEnqueue(() => AppHost.Island?.ShowPeek("", L.T("Джарвис"), L.T("Не расслышал — попробуйте ещё раз"), Cyan, -1, null, 2000)); }
                 }
@@ -211,19 +211,51 @@ public sealed class Jarvis
     // Распознаватель знает только эти фразы — всё прочее для него «[unk]», поэтому разговоры в комнате его не трогают.
     static readonly Dictionary<string, string> NoName = new()
     {
-        ["играй"] = "играй", ["продолжи"] = "играй", ["продолжай"] = "играй", ["включи музыку"] = "играй",
-        ["пауза"] = "пауза", ["стоп"] = "пауза", ["хватит"] = "пауза", ["останови"] = "пауза", ["поставь на паузу"] = "пауза",
-        ["дальше"] = "следующий трек", ["следующий"] = "следующий трек", ["следующая"] = "следующий трек", ["следующий трек"] = "следующий трек", ["следующая песня"] = "следующий трек", ["переключи"] = "следующий трек",
-        ["предыдущий"] = "предыдущий трек", ["предыдущий трек"] = "предыдущий трек", ["верни трек"] = "предыдущий трек",
-        ["громче"] = "громче", ["погромче"] = "громче", ["еще громче"] = "громче", ["сделай громче"] = "громче", ["сделай погромче"] = "громче",
-        ["тише"] = "тише", ["потише"] = "тише", ["еще тише"] = "тише", ["сделай тише"] = "тише", ["сделай потише"] = "тише",
-        ["лайк"] = "лайк", ["дизлайк"] = "дизлайк",
-        ["выключи звук"] = "выключи звук", ["включи звук"] = "включи звук",
+        // играть / пауза
+        ["играй"] = "играй", ["играть"] = "играй", ["продолжи"] = "играй", ["продолжай"] = "играй", ["включи музыку"] = "играй", ["включи"] = "играй", ["плей"] = "играй", ["сними с паузы"] = "играй",
+        ["пауза"] = "пауза", ["стоп"] = "пауза", ["хватит"] = "пауза", ["останови"] = "пауза", ["поставь на паузу"] = "пауза", ["стой"] = "пауза", ["замри"] = "пауза", ["выключи музыку"] = "пауза",
+        // следующий
+        ["дальше"] = "следующий трек", ["следующий"] = "следующий трек", ["следующая"] = "следующий трек", ["следующий трек"] = "следующий трек", ["следующая песня"] = "следующий трек",
+        ["переключи"] = "следующий трек", ["пропусти"] = "следующий трек", ["скип"] = "следующий трек", ["другую"] = "следующий трек", ["другой трек"] = "следующий трек", ["другую песню"] = "следующий трек", ["включи другую"] = "следующий трек", ["некст"] = "следующий трек",
+        // прошлый
+        ["назад"] = "предыдущий трек", ["предыдущий"] = "предыдущий трек", ["предыдущая"] = "предыдущий трек", ["предыдущий трек"] = "предыдущий трек", ["предыдущая песня"] = "предыдущий трек",
+        ["прошлый"] = "предыдущий трек", ["прошлая"] = "предыдущий трек", ["прошлый трек"] = "предыдущий трек", ["прошлая песня"] = "предыдущий трек", ["верни"] = "предыдущий трек", ["верни трек"] = "предыдущий трек", ["верни песню"] = "предыдущий трек", ["вернись"] = "предыдущий трек",
+        // перемотка
+        ["сначала"] = "с начала", ["с начала"] = "с начала", ["заново"] = "с начала", ["еще раз"] = "с начала", ["перемотай"] = "перемотай", ["перемотай вперед"] = "перемотай", ["вперед"] = "перемотай", ["перемотай назад"] = "перемотай назад", ["отмотай"] = "перемотай назад",
+        // громкость
+        ["громче"] = "громче", ["погромче"] = "громче", ["еще громче"] = "громче", ["сделай громче"] = "громче", ["сделай погромче"] = "громче", ["прибавь"] = "громче", ["прибавь звук"] = "громче",
+        ["тише"] = "тише", ["потише"] = "тише", ["еще тише"] = "тише", ["сделай тише"] = "тише", ["сделай потише"] = "тише", ["убавь"] = "тише", ["убавь звук"] = "тише",
+        ["на полную"] = "громкость на полную", ["громкость на полную"] = "громкость на полную", ["максимальная громкость"] = "громкость на полную",
+        ["выключи звук"] = "выключи звук", ["без звука"] = "выключи звук", ["включи звук"] = "включи звук", ["верни звук"] = "включи звук",
+        // лайки, режимы
+        ["лайк"] = "лайк", ["лайкни"] = "лайк", ["нравится"] = "лайк", ["мне нравится"] = "лайк", ["дизлайк"] = "дизлайк", ["не нравится"] = "дизлайк",
+        ["перемешай"] = "перемешай", ["вперемешку"] = "перемешай", ["повтор"] = "повтор", ["повторяй"] = "повтор", ["на повтор"] = "повтор",
+        ["что играет"] = "что играет", ["что за песня"] = "что играет", ["как называется песня"] = "что играет",
     };
+
+    void NoNameRun(string said, string cmd, string how)
+    {
+        if ((DateTime.Now - lastNoName).TotalMilliseconds < 1500) return;
+        lastNoName = DateTime.Now;
+        Log.Write($"джарвис: без имени «{said}» ({how})");
+        AppHost.Dq?.TryEnqueue(async () =>
+        {
+            var r = LocalCommands.Match(cmd);
+            if (r == null) { Log.Write("джарвис: без имени — нет команды для «" + cmd + "»"); return; }
+            JsonElement acts;
+            using (var doc = JsonDocument.Parse(r.ActionsJson)) acts = doc.RootElement.Clone();
+            string say = await Execute(acts, r.Say);
+            if (!string.IsNullOrEmpty(say)) AppHost.Island?.ShowPeek("", L.T("Джарвис"), say, Cyan, -1, null, cmd == "что играет" ? 3500 : 1200);
+            if (cmd == "что играет") Say(say, false);
+        });
+    }
 
     Vosk.VoskRecognizer grec;
     bool grecDirty;
     DateTime lastNoName;
+
+    bool grecErrLogged;
+    DateTime grecLogAt;
 
     void GrammarFrame(byte[] pcm)
     {
@@ -231,29 +263,19 @@ public sealed class Jarvis
         {
             if (grecDirty) { grec.Reset(); grecDirty = false; }
             if (!grec.AcceptWaveform(pcm, pcm.Length)) return;
-            var (txt, conf) = VoskEngine.TextConf(grec.Result());
-            txt = txt.Trim();
-            // только чистая фраза целиком: без лишних слов вокруг и с уверенным распознаванием
-            if (txt.Length == 0 || txt.Contains("[unk]") || conf < 0.85 || !NoName.TryGetValue(txt, out var cmd)) return;
-            if ((DateTime.Now - lastNoName).TotalMilliseconds < 700) return;
-            lastNoName = DateTime.Now;
-            Log.Write($"джарвис: без имени «{txt}» ({conf:0.00})");
-            AppHost.Dq?.TryEnqueue(async () =>
-            {
-                var r = LocalCommands.Match(cmd);
-                if (r == null) return;
-                JsonElement acts;
-                using (var doc = JsonDocument.Parse(r.ActionsJson)) acts = doc.RootElement.Clone();
-                await Execute(acts, r.Say);
-                AppHost.Island?.ShowPeek("", L.T("Джарвис"), r.Say, Cyan, -1, null, 1200);
-            });
+            var (raw, conf) = VoskEngine.TextConf(grec.Result());
+            string txt = NormPhrase(raw.Replace("[unk]", " "));
+            if (txt.Length == 0) return;
+            bool clean = !raw.Contains("[unk]");
+            if (NoName.TryGetValue(txt, out var cmd) && clean && conf >= 0.7) { NoNameRun(txt, cmd, $"список, {conf:0.00}"); return; }
+            if ((DateTime.Now - grecLogAt).TotalSeconds > 20) { grecLogAt = DateTime.Now; Log.Write($"джарвис: без имени — не взяла «{raw}» ({conf:0.00})"); }
         }
-        catch { }
+        catch (Exception ex) { if (!grecErrLogged) { grecErrLogged = true; Log.Write("джарвис: команды без имени — " + ex.Message); } }
     }
 
     // ---------------------------------------------------------------- Vosk: слово и команда на компьютере
     Vosk.VoskRecognizer vrec;
-    bool awake;
+    bool awake, awakeByFollow;
     DateTime awakeAt;
     MemoryStream awakeCap;
 
@@ -272,7 +294,7 @@ public sealed class Jarvis
             if (now > followUntil) { following = false; if (State == JState.Listening) Set(JState.Idle); return; }
             string said = StripWake(txt);
             if (said.Length < 3 || Filler.IsMatch(said)) return;
-            following = false;
+            following = false; awakeByFollow = true;
             awake = true; awakeAt = now; awakeCap = new MemoryStream();
             foreach (var b in ring) awakeCap.Write(b);
             Heard = said; Reply = "";
@@ -282,6 +304,9 @@ public sealed class Jarvis
         }
         if (!awake)
         {
+            // команда без имени: обычное распознавание услышало отдельную короткую фразу из списка
+            if (fin && State == JState.Idle && Store.S.JarvisNoName && AppHost.Calls?.Active != true && NoName.TryGetValue(NormPhrase(txt), out var nn))
+            { NoNameRun(NormPhrase(txt), nn, "фраза"); return; }
             if (State != JState.Idle || AppHost.Calls?.Active == true || !WakeRx.IsMatch(txt)) return;
             awake = true; awakeAt = now; awakeCap = new MemoryStream();
             foreach (var b in ring) awakeCap.Write(b);
@@ -310,8 +335,9 @@ public sealed class Jarvis
             return;
         }
         awake = false;
+        bool ff = awakeByFollow; awakeByFollow = false;
         var data = awakeCap.ToArray(); awakeCap = null;
-        _ = Task.Run(() => Process(data, null, rest));
+        _ = Task.Run(() => Process(data, null, rest, ff));
     }
 
     static readonly Regex Filler = new(@"^(а|э|м|мм|ну|угу|ага|ой|эм|хм|и|да|о)$", RegexOptions.IgnoreCase);
@@ -434,7 +460,12 @@ public sealed class Jarvis
         return tcs.Task;
     }
 
-    async Task Process(byte[] pcm, string text, string localText = null)
+    static string NormPhrase(string t) => Regex.Replace(Regex.Replace((t ?? "").ToLowerInvariant().Replace('ё', 'е'), @"[^\p{L}\p{N} ]", " "), @"\s+", " ").Trim();
+
+    // Whisper на тишине и музыке «слышит» титры с YouTube — такое не считаем просьбой
+    static readonly Regex Hallucination = new(@"продолжение следует|субтитр|dimatorzok|редактор|корректор|спасибо за просмотр|подписывайтесь|ставьте лайк|amara\.org|до новых встреч|thanks for watching|музыкальная заставка|играет музыка|^\W*$", RegexOptions.IgnoreCase);
+
+    async Task Process(byte[] pcm, string text, string localText = null, bool fromFollow = false)
     {
         following = false;
         Set(JState.Thinking);
@@ -451,12 +482,19 @@ public sealed class Jarvis
                 if (await HandlePending(localText, allowMiss: !HasBrain || pcm == null)) return;
                 var quick = await OnUi(() => LocalCommands.Match(localText));
                 if (quick != null) { await RunLocal(quick, sw); return; }
+                // продолжение без «Джарвис», пока играет музыка, — скорее всего слова песни: в ИИ не отправляем
+                if (fromFollow && AppHost.Media.Playing && !WakeRx.IsMatch(localText)) { Log.Write("джарвис: «" + localText + "» — похоже на музыку, пропускаю"); Heard = ""; Set(JState.Idle); return; }
                 if (!HasBrain) { Done("Эту просьбу я пока не понимаю. Для вопросов и сложных просьб добавьте бесплатный ключ ИИ в Floe Studio", Heard); return; }
             }
 
             // 1) точное распознавание в облаке
             string t = text ?? StripWake(await Transcribe(pcm));
-            if (string.IsNullOrWhiteSpace(t)) { Done("Не расслышал — попробуйте ещё раз", ""); return; }
+            if (string.IsNullOrWhiteSpace(t) || Hallucination.IsMatch(t))
+            {
+                if (!string.IsNullOrWhiteSpace(t)) Log.Write("джарвис: «" + t.Trim() + "» — шум, пропускаю");
+                if (fromFollow) { Heard = ""; Set(JState.Idle); } else Done("Не расслышал — попробуйте ещё раз", "");
+                return;
+            }
             Heard = t.Trim(); AppHost.Dq?.TryEnqueue(() => AppHost.Island?.Kick());
 
             if (Bye.IsMatch(Heard)) { pending = null; Done("Обращайтесь", "", follow: false); return; }
@@ -465,6 +503,7 @@ public sealed class Jarvis
             // 2) быстрые команды — мгновенно, без ИИ
             var local = await OnUi(() => LocalCommands.Match(Heard));
             if (local != null) { await RunLocal(local, sw); return; }
+            if (fromFollow && AppHost.Media.Playing && !WakeRx.IsMatch(Heard)) { Log.Write("джарвис: «" + Heard + "» — похоже на музыку, пропускаю"); Heard = ""; Set(JState.Idle); return; }
 
             // 3) всё остальное — умный режим
             int prov = Store.S.AiProvider;
@@ -633,6 +672,7 @@ public sealed class Jarvis
 - {"do":"search","query":"..."} — поиск в Google
 - {"do":"youtube","query":"..."} — поиск на YouTube
 - {"do":"media","cmd":"play|pause|toggle|next|prev|like|dislike"} — музыка (like/dislike — Яндекс Музыка)
+- {"do":"media","cmd":"shuffle"} — перемешать; {"do":"media","cmd":"repeat"} — режим повтора
 - {"do":"media","cmd":"seek","delta":-30..300} — перемотать на столько секунд вперёд/назад; {"do":"media","cmd":"seek","to":80} — поставить на 1:20
 - {"do":"volume","level":0-100} или {"do":"volume","delta":-30..30}
 - {"do":"mute","on":true|false}
@@ -868,6 +908,8 @@ public sealed class Jarvis
                         case "prev": m.Prev(); break;
                         case "like": Task.Run(() => YandexMusic.Rate(true)); break;
                         case "dislike": Task.Run(() => YandexMusic.Rate(false)); break;
+                        case "shuffle": m.ToggleShuffle(); break;
+                        case "repeat": m.CycleRepeat(); break;
                         case "seek":
                             if (a.TryGetProperty("to", out var tv) && tv.ValueKind == JsonValueKind.Number) m.Seek(TimeSpan.FromSeconds(Math.Max(0, tv.GetDouble())));
                             else _ = m.SeekBy(a.TryGetProperty("delta", out var dv2) && dv2.ValueKind == JsonValueKind.Number ? dv2.GetDouble() : 10);
