@@ -46,6 +46,8 @@
 
 ## Установка
 
+> Windows-сборки Floe подписываются через SignPath Foundation: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Подробнее — [CODE_SIGNING.md](CODE_SIGNING.md).
+
 1. Скачайте **Floe.zip** из раздела [Releases](../../releases).
 2. Распакуйте архив (правой кнопкой → «Извлечь всё…»).
 3. Запустите **Floe Setup**.

@@ -27,7 +27,8 @@ jobs:
           $v = [regex]::Match($src, 'Version = "([0-9.]+)"').Groups[1].Value
           $note = [regex]::Match($src, '"' + [regex]::Escape($v) + ': ([^"]+)"').Groups[1].Value
           "version=$v" >> $env:GITHUB_OUTPUT
-          $note | Out-File notes.md -Encoding utf8
+          $body = "$note`n`n**Download:** Floe.zip below → extract → run «Floe Setup».`n`nCode signing: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org) (signed releases will be published once the project is approved). Policy: [CODE_SIGNING.md](https://github.com/7Kustik7/Floe/blob/main/CODE_SIGNING.md) · Privacy: [PRIVACY.md](https://github.com/7Kustik7/Floe/blob/main/PRIVACY.md)"
+          $body | Out-File notes.md -Encoding utf8
 
       - uses: actions/setup-dotnet@v4
         with:
