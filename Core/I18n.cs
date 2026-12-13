@@ -878,5 +878,12 @@ public static class L
         ["Ключ "] = ("Key ", "Kalit "),
         ["Это не похоже на ключ "] = ("This doesn't look like a key for ", "Bu kalitga o'xshamaydi: "),
         [" — скопируйте его целиком."] = (" — copy it completely.", " — uni to'liq nusxalang."),
+        ["Удалить Floe полностью?\n\nБудут удалены Floe и Floe Studio, все настройки, история буфера обмена, журнал, ярлыки, автозапуск и сертификат tomscorp. Панель задач Windows вернётся на место.\n\nЕсли Windows спросит про удаление сертификата — нажмите «Да»."] = ("Uninstall Floe completely?\n\nFloe and Floe Studio, all settings, clipboard history, log, shortcuts, autostart and the tomscorp certificate will be removed. The Windows taskbar will come back.\n\nIf Windows asks about removing the certificate, click Yes.", "Floe butunlay o'chirilsinmi?\n\nFloe va Floe Studio, barcha sozlamalar, bufer tarixi, jurnal, yorliqlar, avtomatik ishga tushirish va tomscorp sertifikati o'chiriladi. Windows vazifalar paneli qaytadi.\n\nWindows sertifikatni o'chirish haqida so'rasa — «Ha»ni bosing."),
+        ["\n\nОсталась только папка, куда вы распаковали архив, — её можно удалить как обычную загрузку:\n"] = ("\n\nOnly the folder you extracted the archive to is left — delete it like any download:\n", "\n\nFaqat arxiv ochilgan papka qoldi — uni oddiy yuklab olingan fayl kabi o'chirishingiz mumkin:\n"),
+        ["Floe удалён полностью."] = ("Floe has been completely removed.", "Floe butunlay o'chirildi."),
+        ["Удаление"] = ("Uninstall", "O'chirish"),
+        ["Удалить Floe полностью"] = ("Uninstall Floe completely", "Floe'ni butunlay o'chirish"),
+        ["Floe и Floe Studio, настройки, буфер обмена, журнал, ярлыки, автозапуск и сертификат — без остатков. Перед удалением Floe спросит подтверждение."] = ("Floe and Floe Studio, settings, clipboard, log, shortcuts, autostart and certificate — nothing left behind. Floe asks for confirmation first.", "Floe va Floe Studio, sozlamalar, bufer, jurnal, yorliqlar, avtomatik ishga tushirish va sertifikat — hech narsa qolmaydi. O'chirishdan oldin Floe tasdiq so'raydi."),
+        ["Удалить…"] = ("Uninstall…", "O'chirish…"),
     };
 }

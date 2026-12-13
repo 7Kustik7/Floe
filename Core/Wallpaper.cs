@@ -207,7 +207,7 @@ public static class LiveWallpaper
     }
 
     /// <summary>Вернуть обычные обои Windows на место (перерисовать рабочий стол).</summary>
-    static void RepaintDesktop()
+    public static void RepaintDesktop()
     {
         try
         {

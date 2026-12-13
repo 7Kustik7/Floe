@@ -576,6 +576,20 @@ public sealed partial class MainWindow
         Row("Отчёт для диагностики", "Журнал и настройки в один архив на рабочем столе — его удобно прислать, если что-то не так", 200, 36, r =>
             Button(pc, "diag", r, "Сохранить отчёт", SaveDiagnostics, true));
         Row("Floe Studio", "Это окно не работает в фоне: закрыли — процесс завершился. Все изменения уже сохранены.", 160, 36, r => Button(pc, "closeapp", r, "Закрыть", Close));
+        Group("Удаление");
+        Row("Удалить Floe полностью", "Floe и Floe Studio, настройки, буфер обмена, журнал, ярлыки, автозапуск и сертификат — без остатков. Перед удалением Floe спросит подтверждение.", 200, 36, r =>
+            Button(pc, "uninst", r, "Удалить…", () =>
+            {
+                try
+                {
+                    if (File.Exists(Bridge.MyNotchExe))
+                    {
+                        Process.Start(new ProcessStartInfo(Bridge.MyNotchExe, "--uninstall") { UseShellExecute = true, WorkingDirectory = Bridge.AppDir });
+                        Close();
+                    }
+                }
+                catch { }
+            }, false, "\uE74D"));
     }
 }
 
