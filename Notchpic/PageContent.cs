@@ -275,6 +275,7 @@ public sealed partial class MainWindow
         RowSeg("ctext", "Текст в свёрнутом островке", "Что показывать рядом с обложкой, пока играет музыка", new[] { "Ничего", "Название", "Строка песни" }, S.CollapsedText, i => S.CollapsedText = i, 360);
         RowToggle("eq", "Живой эквалайзер в свёрнутом виде", "Выключите для максимальной экономии", S.EqAnimation, v => S.EqAnimation = v);
         RowToggle("peek", "Показывать смену трека", "Коротко раскрываться с обложкой и названием", S.TrackPeek, v => S.TrackPeek = v);
+        YandexMusicRows();
         Group("Вкладки");
         Note("Порядок меняется стрелками, переключатель прячет вкладку.");
         var order = S.TabOrder;

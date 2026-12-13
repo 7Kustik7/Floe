@@ -119,8 +119,92 @@ public static class YandexMusic
         return true;
     }
 
-    /// <summary>Нажать «Нравится» (like = true) или «Не нравится» в плеере. Вызывать не из потока интерфейса.</summary>
+    // ---------- через API Яндекс Музыки (нужен токен, окно плеера не нужно) ----------
+    static readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(8) };
+    static string uid, uidFor;
+
+    /// <summary>Достаёт токен из вставленной ссылки (…#access_token=…&…) или принимает его как есть.</summary>
+    public static string ParseToken(string input)
+    {
+        input = (input ?? "").Trim();
+        var m = System.Text.RegularExpressions.Regex.Match(input, @"access_token=([^&\s]+)");
+        if (m.Success) return m.Groups[1].Value;
+        return System.Text.RegularExpressions.Regex.IsMatch(input, @"^[A-Za-z0-9_\-]{20,}$") ? input : "";
+    }
+
+    static async Task<System.Text.Json.JsonElement> Api(HttpMethod method, string path, string form = null)
+    {
+        var req = new HttpRequestMessage(method, "https://api.music.yandex.net" + path);
+        req.Headers.TryAddWithoutValidation("Authorization", "OAuth " + Store.S.YmToken);
+        req.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", "YandexMusicAndroid/24023621");
+        if (form != null) req.Content = new StringContent(form, System.Text.Encoding.UTF8, "application/x-www-form-urlencoded");
+        using var res = await http.SendAsync(req);
+        string body = await res.Content.ReadAsStringAsync();
+        if ((int)res.StatusCode == 401 || (int)res.StatusCode == 403) throw new UnauthorizedAccessException();
+        res.EnsureSuccessStatusCode();
+        return System.Text.Json.JsonDocument.Parse(body).RootElement;
+    }
+
+    static string Norm(string s)
+    {
+        s = System.Text.RegularExpressions.Regex.Replace((s ?? "").ToLowerInvariant(), @"\(.*?\)|\[.*?\]", "");
+        s = s.Replace('ё', 'е');
+        return System.Text.RegularExpressions.Regex.Replace(s, @"[^\p{L}\p{N}]+", " ").Trim();
+    }
+
+    /// <summary>Проверка токена: имя аккаунта или null.</summary>
+    public static async Task<string> CheckToken()
+    {
+        var r = await Api(HttpMethod.Get, "/account/status");
+        var acc = r.GetProperty("result").GetProperty("account");
+        uid = acc.GetProperty("uid").ToString(); uidFor = Store.S.YmToken;
+        return acc.TryGetProperty("login", out var lg) ? lg.GetString() : uid;
+    }
+
+    static async Task<string> RateByApi(bool like, string title, string artist)
+    {
+        if (uid == null || uidFor != Store.S.YmToken) await CheckToken();
+        var sr = await Api(HttpMethod.Get, "/search?type=track&page=0&nocorrect=false&text=" + Uri.EscapeDataString((artist + " " + title).Trim()));
+        if (!sr.GetProperty("result").TryGetProperty("tracks", out var tr)) return "Трек не найден в Яндекс Музыке";
+        string nt = Norm(title), na = Norm(artist);
+        string id = null, album = null;
+        foreach (var t in tr.GetProperty("results").EnumerateArray().Take(8))
+        {
+            string tt = Norm(t.GetProperty("title").GetString());
+            bool titleOk = tt == nt || tt.StartsWith(nt) || nt.StartsWith(tt);
+            bool artOk = na.Length == 0 || t.GetProperty("artists").EnumerateArray().Any(a => na.Contains(Norm(a.GetProperty("name").GetString())));
+            if (!titleOk || !artOk) continue;
+            id = t.GetProperty("id").ToString();
+            var albums = t.GetProperty("albums");
+            if (albums.GetArrayLength() > 0) album = albums[0].GetProperty("id").ToString();
+            break;
+        }
+        if (id == null) return "Трек не найден в Яндекс Музыке";
+        string ids = album != null ? id + ":" + album : id;
+        await Api(HttpMethod.Post, $"/users/{uid}/{(like ? "likes" : "dislikes")}/tracks/add-multiple", "track-ids=" + Uri.EscapeDataString(ids));
+        Log.Write($"яндекс музыка: {(like ? "лайк" : "дизлайк")} через API — {artist} — {title} ({ids})");
+        if (!like) AppHost.Dq?.TryEnqueue(() => AppHost.Media.Next());   // плеер сам не переключит — переключаем мы
+        return like ? "Нравится ♥" : "Не нравится — дальше";
+    }
+
+    /// <summary>Нажать «Нравится» (like = true) или «Не нравится». Вызывать не из потока интерфейса.
+    /// С токеном — через API (окно плеера не нужно), без токена — кнопкой в окне.</summary>
     public static string Rate(bool like)
+    {
+        if (!string.IsNullOrEmpty(Store.S.YmToken))
+        {
+            try
+            {
+                string title = AppHost.Media.Title, artist = AppHost.Media.Artist;
+                if (!string.IsNullOrWhiteSpace(title)) return RateByApi(like, title, artist).GetAwaiter().GetResult();
+            }
+            catch (UnauthorizedAccessException) { Log.Write("яндекс музыка: токен не подходит — пробую кнопкой в окне"); }
+            catch (Exception ex) { Log.Write("яндекс музыка: API — " + ex.Message); }
+        }
+        return RateInWindow(like);
+    }
+
+    static string RateInWindow(bool like)
     {
         IntPtr hwnd = FindWindow();
         if (hwnd == IntPtr.Zero) return "Окно Яндекс Музыки не найдено — откройте приложение или вкладку";

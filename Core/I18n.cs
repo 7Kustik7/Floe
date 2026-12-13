@@ -826,5 +826,16 @@ public static class L
         ["Экран"] = ("Screen", "Ekran"),
         ["Нравится ♥ (если не сработало — откройте окно с музыкой)"] = ("Liked ♥ (if nothing happened — bring the music window into view)", "Yoqdi ♥ (ishlamasa — musiqa oynasini oching)"),
         ["Не нравится (если не сработало — откройте окно с музыкой)"] = ("Disliked (if nothing happened — bring the music window into view)", "Yoqmadi (ishlamasa — musiqa oynasini oching)"),
+        ["Вставьте сюда адрес страницы после входа"] = ("Paste the page address here after signing in", "Kirgandan keyin sahifa manzilini shu yerga qo'ying"),
+        ["Вход выполнен: ♥ и 👎 работают, даже когда окно Яндекс Музыки свёрнуто или закрыто другими окнами."] = ("Signed in: ♥ and 👎 work even when the Yandex Music window is minimized or covered.", "Kirildi: ♥ va 👎 Yandex Musiqa oynasi yig'ilgan yoki yopilgan bo'lsa ham ishlaydi."),
+        ["Чтобы ♥ и 👎 на островке и в пульте работали, даже когда окно с музыкой свёрнуто, войдите в Яндекс. Без входа Floe нажимает кнопки прямо в окне плеера — тогда оно должно быть видно на экране."] = ("To make ♥ and 👎 on the island and phone remote work even when the music window is minimized, sign in to Yandex. Without signing in Floe presses the buttons in the player window, so it must be visible.", "Orolcha va pultdagi ♥ va 👎 musiqa oynasi yig'ilganda ham ishlashi uchun Yandex'ga kiring. Kirmasangiz, Floe tugmalarni pleer oynasida bosadi — u ekranda ko'rinib turishi kerak."),
+        ["Аккаунт Яндекса подключён"] = ("Yandex account connected", "Yandex akkaunti ulandi"),
+        ["Ключ хранится только на этом компьютере"] = ("The key is stored only on this computer", "Kalit faqat shu kompyuterda saqlanadi"),
+        ["1. Войдите в Яндекс"] = ("1. Sign in to Yandex", "1. Yandex'ga kiring"),
+        ["Откроется страница Яндекса; разрешите доступ для «Яндекс Музыки»"] = ("A Yandex page opens; allow access for Yandex Music", "Yandex sahifasi ochiladi; «Yandex Musiqa» uchun ruxsat bering"),
+        ["2. Скопируйте адрес страницы"] = ("2. Copy the page address", "2. Sahifa manzilini nusxalang"),
+        ["После входа скопируйте всю строку адреса из браузера и вставьте сюда"] = ("After signing in, copy the whole address bar and paste it here", "Kirgandan keyin brauzer manzil satrini to'liq nusxalab, shu yerga qo'ying"),
+        ["В этом адресе нет ключа. Скопируйте строку целиком — в ней должно быть «access_token=»."] = ("This address has no key. Copy the whole line — it must contain “access_token=”.", "Bu manzilda kalit yo'q. Satrni to'liq nusxalang — unda «access_token=» bo'lishi kerak."),
+        ["Трек не найден в Яндекс Музыке"] = ("Track not found in Yandex Music", "Trek Yandex Musiqada topilmadi"),
     };
 }

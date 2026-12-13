@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -10,6 +11,47 @@ namespace Notchpic;
 /// <summary>Страницы: обои, стриминг, игры, ИИ-агенты, телефон, лёгкая привязка окон.</summary>
 public sealed partial class MainWindow
 {
+    readonly TextField ymField = new() { Placeholder = "Вставьте сюда адрес страницы после входа" };
+    const string YmAuthUrl = "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d";
+
+    // ======================= Яндекс Музыка (на странице «Вырез и островок») =======================
+    void YandexMusicRows()
+    {
+        Group("Яндекс Музыка");
+        bool has = !string.IsNullOrEmpty(S.YmToken);
+        Note(has
+            ? "Вход выполнен: ♥ и 👎 работают, даже когда окно Яндекс Музыки свёрнуто или закрыто другими окнами."
+            : "Чтобы ♥ и 👎 на островке и в пульте работали, даже когда окно с музыкой свёрнуто, войдите в Яндекс. Без входа Floe нажимает кнопки прямо в окне плеера — тогда оно должно быть видно на экране.");
+        if (has)
+        {
+            Row("Аккаунт Яндекса подключён", "Ключ хранится только на этом компьютере", 150, 34, r => Button(pc, "ymout", r, "Выйти", () => { S.YmToken = ""; Changed(); }));
+            return;
+        }
+        Row("1. Войдите в Яндекс", "Откроется страница Яндекса; разрешите доступ для «Яндекс Музыки»", 150, 34, r => Button(pc, "ymauth", r, "Открыть", () =>
+        {
+            try { Process.Start(new ProcessStartInfo(YmAuthUrl) { UseShellExecute = true }); } catch { }
+        }, true));
+        ymField.Submit = SaveYm;
+        Row("2. Скопируйте адрес страницы", "После входа скопируйте всю строку адреса из браузера и вставьте сюда", 330, 36, r =>
+        {
+            Field(pc, "ymtok", new SKRect(r.Left, r.Top, r.Right - 112, r.Bottom), ymField);
+            Button(pc, "ymsave", new SKRect(r.Right - 104, r.Top, r.Right, r.Bottom), "Сохранить", SaveYm, true);
+        });
+        if (ymError) Note("В этом адресе нет ключа. Скопируйте строку целиком — в ней должно быть «access_token=».");
+    }
+
+    void SaveYm()
+    {
+        string input = ymField.Text.Trim();
+        var m = System.Text.RegularExpressions.Regex.Match(input, @"access_token=([^&\s]+)");
+        string tok = m.Success ? m.Groups[1].Value : (System.Text.RegularExpressions.Regex.IsMatch(input, @"^[A-Za-z0-9_\-]{20,}$") ? input : "");
+        if (tok.Length == 0) { ymError = true; Invalidate(); return; }
+        ymError = false;
+        S.YmToken = tok; ymField.Text = ""; ymField.Caret = 0;
+        Changed();
+    }
+    bool ymError;
+
     readonly TextField gameAdd = new() { Placeholder = "Программа, например RobloxPlayerBeta" };
     readonly TextField gameIgn = new() { Placeholder = "Программа, например vlc" };
 
