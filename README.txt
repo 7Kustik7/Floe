@@ -181,7 +181,7 @@ Floe Studio → «О программе» → «Удалить…». Floe уда
 просьба не из быстрых команд. Пульт для телефона работает только в
 вашей домашней сети.
 
-© 2026 tomscorp, лицензия MIT. Вдохновлено NotchPixel, код написан с нуля.
+© 2026 tomscorp, лицензия MIT.
 Сторонние компоненты: Vosk (Apache-2.0), Piper и голоса ru_RU (MIT),
 SkiaSharp (MIT), QRCoder (MIT), Windows App SDK (MIT).
 Подробно о данных: PRIVACY.md.

@@ -133,9 +133,11 @@ public sealed partial class MainWindow
         Gfx.Line(c, M, M + TitleH, WD - M, M + TitleH, Line);
         Gfx.Fill(c, new SKRect(M + 18, M + 16, M + 38, M + 36), 6, new SKColor(110, 92, 255));
         Gfx.Fill(c, new SKRect(M + 21, M + 22, M + 35, M + 27), 2.5f, new SKColor(10, 10, 14));
-        Gfx.Text(c, "Floe Studio", new SKRect(M + 48, M, M + 160, M + TitleH), 15, Txt, true);
+        Gfx.Text(c, "Floe Studio", new SKRect(M + 48, M, M + 200, M + TitleH), 15, Txt, true);
         string ver = Bridge.MyNotchVersion();
-        Gfx.Text(c, "Floe " + (ver.Length > 0 ? ver : "—"), new SKRect(M + 132, M, M + 320, M + TitleH), 11.5f, Faint);
+        // версия — сразу после названия, с отступом по реальной ширине шрифта (иначе «Floe Studio» налезал на «Floe 4.x»)
+        float vx = M + 48 + Gfx.Measure("Floe Studio", 15, true) + 10;
+        Gfx.Text(c, "Floe " + (ver.Length > 0 ? ver : "—"), new SKRect(vx, M, vx + 190, M + TitleH), 11.5f, Faint);
         var closeR = new SKRect(WD - M - 46, M + 10, WD - M - 14, M + 42);
         float ch = ui.Hov("close");
         if (ch > 0.01f) Gfx.Fill(c, closeR, 8, new SKColor(232, 17, 35, (byte)(220 * ch)));

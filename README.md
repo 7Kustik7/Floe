@@ -1,4 +1,4 @@
-<p align="center"><img src="Assets/logo.png" width="96" alt="Floe logo"></p>
+<p align="center"><img src="docs/hero.png" alt="Floe — Dynamic Island for Windows"></p>
 
 <h1 align="center">Floe</h1>
 
@@ -20,6 +20,23 @@
 
 Floe puts a small capsule at the top of your screen that grows into an island when you need it — like Dynamic Island on iPhone — and can replace the Windows taskbar with a clean floating dock.
 Everything is configured in a separate app, **Floe Studio**, that doesn't run in the background.
+
+<p align="center"><img src="docs/demo.gif" width="760" alt="Floe island tabs"></p>
+
+<table>
+  <tr>
+    <td><img src="docs/music.png" alt="Music"></td>
+    <td><img src="docs/widgets.png" alt="Widgets"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/controls.png" alt="Controls"></td>
+    <td><img src="docs/launcher.png" alt="Quick launch"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/system.png" alt="System"></td>
+    <td><img src="docs/studio.png" alt="Floe Studio"></td>
+  </tr>
+</table>
 
 ## Features
 
@@ -69,7 +86,7 @@ dotnet publish Notchpic\Notchpic.csproj -c Release -p:Platform=x64 -r win-x64 --
 ```
 
 C#, .NET 8, WinUI 3 (Windows App SDK), SkiaSharp. Every push to `main` is built by GitHub Actions and published as a release.
-Inspired by NotchPixel; Floe is written from scratch. [MIT](LICENSE) © 2026 tomscorp.
+[MIT](LICENSE) © 2026 tomscorp.
 
 If you like Floe, a ⭐ helps other people find it.
 
@@ -153,7 +170,7 @@ dotnet publish Notchpic\Notchpic.csproj -c Release -p:Platform=x64 -r win-x64 --
 
 ## Лицензия
 
-[MIT](LICENSE) © 2026 tomscorp. Вдохновлено NotchPixel; код Floe написан с нуля.
+[MIT](LICENSE) © 2026 tomscorp.
 
 ## Сторонние компоненты
 

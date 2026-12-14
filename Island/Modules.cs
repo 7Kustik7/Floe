@@ -632,8 +632,9 @@ public sealed class WidgetsModule : ModuleBase
         // --- четвёртая карточка: календарь, скорость сети, обратный отсчёт или цитата дня ---
         Push(c, idx, today);
         Gfx.Fill(c, today, 16, t.Card);
-        var ru = new System.Globalization.CultureInfo("ru-RU");
-        string month = now.ToString("LLLL yyyy", ru);
+        // «LLLL» .NET не понимает (печатал «LLLL 2026») — берём название месяца в именительном падеже
+        var cul = new System.Globalization.CultureInfo(L.Lang == "en" ? "en-US" : L.Lang == "uz" ? "uz-Latn-UZ" : "ru-RU");
+        string month = cul.DateTimeFormat.MonthNames[now.Month - 1] + " " + now.Year;
         if (month.Length > 0) month = char.ToUpper(month[0]) + month[1..];
         Gfx.Text(c, month, R(today.Left + 12, today.Top + 6, today.Width - 24, 18), 12, t.Text, true);
         string[] wd = { "пн", "вт", "ср", "чт", "пт", "сб", "вс" };
