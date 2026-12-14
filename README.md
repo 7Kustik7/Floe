@@ -38,6 +38,8 @@ Everything is configured in a separate app, **Floe Studio**, that doesn't run in
   </tr>
 </table>
 
+<p align="center"><img src="docs/characters.gif" width="760" alt="25 pixel characters"><br><sub>25 pixel characters that live in the collapsed island and dance to your music</sub></p>
+
 ## Features
 
 **Island**
