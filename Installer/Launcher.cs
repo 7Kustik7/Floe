@@ -8,9 +8,9 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("Установка Floe")]
 [assembly: System.Reflection.AssemblyProduct("Floe")]
 [assembly: System.Reflection.AssemblyCompany("tomscorp")]
-[assembly: System.Reflection.AssemblyVersion("4.42.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.42.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("4.42.0")]
+[assembly: System.Reflection.AssemblyVersion("4.43.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.43.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("4.43.0")]
 [assembly: System.Reflection.AssemblyCopyright("© 2026 tomscorp, MIT")]
 
 static class Launcher

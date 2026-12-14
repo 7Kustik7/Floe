@@ -14,8 +14,8 @@
     <ApplicationIcon>..\Assets\MyNotch.ico</ApplicationIcon>
     <RootNamespace>Notchpic</RootNamespace>
     <AssemblyName>FloeStudio</AssemblyName>
-    <Version>4.42.0</Version>
-    <FileVersion>4.42.0.0</FileVersion>
+    <Version>4.43.0</Version>
+    <FileVersion>4.43.0.0</FileVersion>
     <Company>tomscorp</Company>
     <Authors>tomscorp</Authors>
     <Product>Floe Studio</Product>

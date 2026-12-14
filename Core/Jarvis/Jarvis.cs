@@ -470,6 +470,40 @@ public sealed class Jarvis
         AppHost.Dq?.TryEnqueue(() => { Changed?.Invoke(); AppHost.Island?.Kick(); });
     }
 
+    /// <summary>Убирает тишину в начале и конце записи: на длинной тишине Whisper «зацикливается» и пишет «gggggg».</summary>
+    static byte[] TrimSilence(byte[] pcm)
+    {
+        const int win = 3200;      // 100 мс при 16 кГц, 16 бит
+        int n = pcm.Length / win;
+        if (n < 3) return pcm;
+        double Rms(int k)
+        {
+            double sum = 0; int c = 0;
+            for (int i = k * win; i + 1 < (k + 1) * win; i += 2) { short v = (short)(pcm[i] | pcm[i + 1] << 8); sum += v * (double)v; c++; }
+            return Math.Sqrt(sum / Math.Max(1, c));
+        }
+        var lv = new double[n]; double max = 0;
+        for (int k = 0; k < n; k++) { lv[k] = Rms(k); max = Math.Max(max, lv[k]); }
+        double thr = Math.Max(300, max * 0.12);
+        int a = 0, b = n - 1;
+        while (a < n && lv[a] < thr) a++;
+        while (b > a && lv[b] < thr) b--;
+        if (a >= b) return pcm;
+        a = Math.Max(0, a - 3); b = Math.Min(n - 1, b + 4);   // немного запаса по краям
+        var res = new byte[(b - a + 1) * win];
+        Array.Copy(pcm, a * win, res, 0, res.Length);
+        return res;
+    }
+
+    /// <summary>Чистит текст диктовки от «зацикливания»: «gggggg», одно слово много раз подряд.</summary>
+    static string CleanDictation(string t)
+    {
+        t = (t ?? "").Trim();
+        t = Regex.Replace(t, @"(\p{L})\1{4,}", "");                              // ggggg
+        t = Regex.Replace(t, @"\b(\w+)(?:[\s,.]+\1\b){3,}", "$1", RegexOptions.IgnoreCase);   // слово слово слово слово
+        return Regex.Replace(t, @"\s{2,}", " ").Trim();
+    }
+
     /// <summary>Закончить диктовку. insert=false — отмена без вставки.</summary>
     public void StopDictation(bool insert)
     {
@@ -488,11 +522,16 @@ public sealed class Jarvis
             string text = "";
             try
             {
-                if (HasBrain) { try { text = await Transcribe(data); } catch (Exception ex) { Log.Write("диктовка: " + ex.Message); } }
+                data = TrimSilence(data);
+                if (HasBrain)
+                {
+                    try { text = Key(1).Length > 0 ? await GroqWhisper(data, true) : await Transcribe(data); }
+                    catch (Exception ex) { Log.Write("диктовка: " + ex.Message); try { if (Key(0).Length > 0) text = await Transcribe(data); } catch { } }
+                }
                 if (string.IsNullOrWhiteSpace(text) && VoskEngine.Ready) text = VoskEngine.Transcribe(data) ?? "";
             }
             catch (Exception ex) { Log.Write("диктовка: " + ex.Message); }
-            text = (text ?? "").Trim();
+            text = CleanDictation(text);
             if (Hallucination.IsMatch(text)) text = "";
             DictBusy = false;
             AppHost.Dq?.TryEnqueue(() =>
@@ -952,7 +991,7 @@ public sealed class Jarvis
     string groqModel;
     static readonly string[] GroqPrefer = { "llama-3.3-70b", "gpt-oss-120b", "qwen", "llama-4", "gpt-oss", "llama" };
 
-    async Task<string> GroqWhisper(byte[] pcm)
+    async Task<string> GroqWhisper(byte[] pcm, bool dictation = false)
     {
         foreach (var model in new[] { "whisper-large-v3-turbo", "whisper-large-v3" })
         {
@@ -962,8 +1001,9 @@ public sealed class Jarvis
             form.Add(file, "file", "speech.wav");
             form.Add(new StringContent(model), "model");
             form.Add(new StringContent("json"), "response_format");
-            if (L.Lang == "ru" && !Store.S.JarvisEnglish) form.Add(new StringContent("ru"), "language");   // иначе язык определяется сам — русский и английский
-            form.Add(new StringContent("Джарвис, Floe, Chrome, Telegram, YouTube, Яндекс Музыка"), "prompt");
+            if (!dictation && L.Lang == "ru" && !Store.S.JarvisEnglish) form.Add(new StringContent("ru"), "language");   // иначе язык определяется сам — русский и английский
+            form.Add(new StringContent("0"), "temperature");
+            if (!dictation) form.Add(new StringContent("Джарвис, Floe, Chrome, Telegram, YouTube, Яндекс Музыка"), "prompt");
             var req = new HttpRequestMessage(HttpMethod.Post, "https://api.groq.com/openai/v1/audio/transcriptions") { Content = form };
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Key(1));
             using var res = await http.SendAsync(req);
