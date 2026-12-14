@@ -364,6 +364,17 @@ public sealed class WidgetsModule : ModuleBase
     }
 
     public bool TimerRunning => running;
+    static string label = "";
+    public string TimerLabel => label;
+    public float TimerProgress => set.TotalSeconds > 0 ? (float)Math.Clamp(1 - Remaining.TotalSeconds / set.TotalSeconds, 0, 1) : 0;
+
+    /// <summary>Таймер с подписью («Отчёт», «Пицца») — от Джарвиса или из виджета.</summary>
+    public static void StartLabeled(int minutes, string lbl)
+    {
+        pomodoro = false; breakPhase = false; label = (lbl ?? "").Trim();
+        set = left = TimeSpan.FromMinutes(minutes); running = false;
+        StartPause();
+    }
     static TimeSpan Remaining => running ? (end > DateTime.Now ? end - DateTime.Now : TimeSpan.Zero) : left;
     public string TimerText => Remaining.TotalHours >= 1 ? Remaining.ToString(@"h\:mm\:ss") : Remaining.ToString(@"mm\:ss");
 
@@ -379,8 +390,8 @@ public sealed class WidgetsModule : ModuleBase
         if (running && DateTime.Now >= end) Finish();
     }
 
-    static void SetTimer(int min) { pomodoro = false; breakPhase = false; set = left = TimeSpan.FromMinutes(min); running = false; AppHost.Island.Kick(); }
-    static void StartPomodoro() { pomodoro = true; breakPhase = false; set = left = TimeSpan.FromMinutes(25); running = false; StartPause(); }
+    static void SetTimer(int min) { label = ""; pomodoro = false; breakPhase = false; set = left = TimeSpan.FromMinutes(min); running = false; AppHost.Island.Kick(); }
+    static void StartPomodoro() { label = ""; pomodoro = true; breakPhase = false; set = left = TimeSpan.FromMinutes(25); running = false; StartPause(); }
 
     static void StartPause()
     {
@@ -394,8 +405,15 @@ public sealed class WidgetsModule : ModuleBase
     static void Finish()
     {
         running = false; left = TimeSpan.Zero;
-        string msg = pomodoro ? (breakPhase ? "Перерыв окончен — за работу!" : "Помодоро готово — перерыв 5 минут") : "Таймер завершён";
-        AppHost.Notify("", msg, null, new SKColor(255, 159, 10));
+        string msg = pomodoro ? (breakPhase ? "Перерыв окончен — за работу!" : "Помодоро готово — перерыв 5 минут") : label.Length > 0 ? label : "Таймер завершён";
+        var again = set;
+        string mins = Math.Round(set.TotalMinutes) + " мин";
+        AppHost.Notify("\uE916", msg, "Время вышло · " + mins, new SKColor(255, 159, 10), true);
+        if (!pomodoro)
+            AppHost.Island.ShowCard("\uE916", msg, "Время вышло · " + mins, new SKColor(255, 159, 10), 20000,
+                ("Ещё раз", "", () => { set = left = again; running = false; StartPause(); }),
+                ("", "\uE73E", () => { }));
+        else AppHost.Island.ShowPeek("\uE916", msg, null, new SKColor(255, 159, 10));
         if (pomodoro) { breakPhase = !breakPhase; set = left = TimeSpan.FromMinutes(breakPhase ? 5 : 25); StartPause(); }
     }
 
@@ -421,7 +439,11 @@ public sealed class WidgetsModule : ModuleBase
         {
             if (r.Done || r.Fired || r.Due == null || r.Due > DateTime.Now) continue;
             r.Fired = true; any = true;
-            AppHost.Notify("", r.Text, "Напоминание", new SKColor(255, 159, 10));
+            AppHost.Notify("", r.Text, "Напоминание", new SKColor(255, 159, 10), true);
+            var item = r;
+            AppHost.Island.ShowCard("", r.Text, "Напоминание", new SKColor(255, 159, 10), 30000,
+                ("+10 мин", "", () => { item.Due = DateTime.Now.AddMinutes(10); item.Fired = false; Store.SaveSoon(); }),
+                ("", "\uE73E", () => { item.Done = true; Store.SaveSoon(); }));
             if (Store.S.Jarvis && Store.S.JarvisSpeak) AppHost.Jarvis?.Say("Напоминаю: " + r.Text, false);   // голосом, если Джарвис включён
         }
         if (any) Store.SaveSoon();
@@ -431,8 +453,9 @@ public sealed class WidgetsModule : ModuleBase
     static long netRx = -1, netTx, netAt;
     static readonly Queue<float> netHist = new();
     static float downBps, upBps;
+    public static float DownBps => downBps;
 
-    static void SampleNet()
+    public static void SampleNet()
     {
         long now = Environment.TickCount64;
         if (now - netAt < 1000) return;
@@ -925,6 +948,7 @@ public sealed class ShelfModule : ModuleBase
     public override string Name => "Полка файлов";
 
     static readonly List<string> files = new();
+    public static int Count => files.Count;
     static readonly Dictionary<string, SKBitmap> thumbs = new();
     bool dragOver;
     float scroll;
@@ -937,6 +961,7 @@ public sealed class ShelfModule : ModuleBase
         if (paths == null) return;
         int added = 0;
         foreach (var p in paths) if (!files.Contains(p, StringComparer.OrdinalIgnoreCase)) { files.Insert(0, p); added++; }
+        if (added > 0) AppHost.Island?.Mood(MyNotch.Render.Characters.Eating, 2.5);   // персонаж «ест» файл
         if (added > 0) AppHost.Notify("", added == 1 ? "Файл на полке" : $"{added} файла на полке", System.IO.Path.GetFileName(paths[0]), Themes.Accent, quiet: Host.State == IState.Expanded);
     }
 

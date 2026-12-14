@@ -176,6 +176,12 @@ public sealed class Jarvis
         if (!loud) noise = noise * 0.98f + lvl * 0.02f;
         lock (gate)
         {
+            if (Dictating && dict != null)
+            {
+                dict.Write(pcm);
+                if ((DateTime.Now - DictStart).TotalSeconds >= 120 && !dictStopQueued) { dictStopQueued = true; AppHost.Dq?.TryEnqueue(() => StopDictation(true)); }
+                return;
+            }
             ring.Enqueue(pcm); while (ring.Count > 6) ring.Dequeue();
             if (vrec != null && Store.S.JarvisWake == 0 && !capturing)
             {
@@ -436,6 +442,67 @@ public sealed class Jarvis
             Log.Write("джарвис: лимит на проверку слова — минуту слушаю только клавишу");
         }
         catch (Exception ex) { Log.Write("джарвис: проверка слова — " + ex.Message); }
+    }
+
+    // ---------------------------------------------------------------- диктовка: голос → текст в любое поле
+    public bool Dictating { get; private set; }
+    public bool DictBusy { get; private set; }
+    public DateTime DictStart { get; private set; }
+    MemoryStream dict;
+    bool dictStopQueued;
+
+    /// <summary>Ctrl+Alt+D: первый раз — начать диктовку, второй — закончить и вставить текст.</summary>
+    public void ToggleDictation() { if (Dictating) StopDictation(true); else StartDictation(); }
+
+    public void StartDictation()
+    {
+        if (Dictating || DictBusy) return;
+        if (!HasBrain && !VoskEngine.Ready)
+        {
+            AppHost.Island?.ShowPeek("\uE720", L.T("Диктовка"), L.T("Нужна речь Vosk или ключ Gemini/Groq — Floe Studio → «Джарвис»"), Cyan, -1, null, 4500);
+            return;
+        }
+        if (State == JState.Speaking) StopSpeaking();
+        if (State is JState.Listening or JState.Thinking) return;
+        if (!EnsureMic()) return;
+        lock (gate) { dict = new MemoryStream(); dictStopQueued = false; DictStart = DateTime.Now; Dictating = true; }
+        if (Store.S.JarvisChime) Chime();
+        AppHost.Dq?.TryEnqueue(() => { Changed?.Invoke(); AppHost.Island?.Kick(); });
+    }
+
+    /// <summary>Закончить диктовку. insert=false — отмена без вставки.</summary>
+    public void StopDictation(bool insert)
+    {
+        byte[] data;
+        lock (gate)
+        {
+            if (!Dictating) return;
+            Dictating = false; data = dict?.ToArray() ?? Array.Empty<byte>(); dict = null;
+        }
+        if (!Store.S.Jarvis || Store.S.JarvisWake != 0) mic.Stop();
+        AppHost.Island?.Kick();
+        if (!insert || data.Length < 12800) return;     // меньше ~0,4 с — нечего распознавать
+        DictBusy = true;
+        _ = Task.Run(async () =>
+        {
+            string text = "";
+            try
+            {
+                if (HasBrain) { try { text = await Transcribe(data); } catch (Exception ex) { Log.Write("диктовка: " + ex.Message); } }
+                if (string.IsNullOrWhiteSpace(text) && VoskEngine.Ready) text = VoskEngine.Transcribe(data) ?? "";
+            }
+            catch (Exception ex) { Log.Write("диктовка: " + ex.Message); }
+            text = (text ?? "").Trim();
+            if (Hallucination.IsMatch(text)) text = "";
+            DictBusy = false;
+            AppHost.Dq?.TryEnqueue(() =>
+            {
+                AppHost.Island?.Kick();
+                if (text.Length == 0) { AppHost.Island?.ShowPeek("\uE720", L.T("Диктовка"), L.T("Не расслышал — попробуйте ещё раз"), Cyan, -1, null, 2200); return; }
+                ClipboardIO.WriteText(IntPtr.Zero, text);       // и в буфере — если поле не приняло ввод
+                RemoteInput.Type(text);
+            });
+        });
     }
 
     /// <summary>Начать слушать фразу (по слову, клавише или щелчку по островку).</summary>
@@ -1040,20 +1107,8 @@ public sealed class Jarvis
 
     static void Open(string url) { try { System.Diagnostics.Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception ex) { Log.Write(ex); } }
 
-    void StartTimer(int minutes, string label)
-    {
-        var t = AppHost.Dq.CreateTimer();
-        t.Interval = TimeSpan.FromMinutes(minutes);
-        t.IsRepeating = false;
-        t.Tick += (_, _) =>
-        {
-            t.Stop();
-            string what = string.IsNullOrWhiteSpace(label) ? L.T("Время вышло") : label;
-            AppHost.Island?.ShowPeek("", L.T("Таймер Джарвиса"), what, Cyan, -1, null, 8000);
-            Say(L.T("Таймер: ") + what, true);
-        };
-        t.Start();
-    }
+    /// <summary>Таймер Джарвиса — тот же, что в виджетах: с подписью на пилюле и карточкой «Время вышло».</summary>
+    void StartTimer(int minutes, string label) => Island.WidgetsModule.StartLabeled(minutes, label);
 
     // ---------------------------------------------------------------- голос
     Windows.Media.SpeechSynthesis.SpeechSynthesizer synth;

@@ -71,7 +71,7 @@ public static class AiChat
                 else if (kind == "application/pdf") { f.Kind = "pdf"; f.Mime = kind; }
                 else if (kind == "office") { f.Kind = "office"; f.Text = OfficeText(p); }
                 else { f.Kind = "text"; f.Text = ReadText(p); }
-                if (Pending.Count < 8 && !Pending.Any(x => x.Path == p)) Pending.Add(f);
+                if (Pending.Count < 8 && !Pending.Any(x => x.Path == p)) { Pending.Add(f); AppHost.Island?.Mood(MyNotch.Render.Characters.Eating, 2.5); }
             }
             catch (Exception ex) { bad.Add(System.IO.Path.GetFileName(p) + " — " + ex.Message); }
         }

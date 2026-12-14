@@ -710,8 +710,12 @@ public static class Characters
     static readonly SKPaint fill = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
     static readonly SKPaint stroke = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
 
+    // настроения персонажа
+    public const int Idle = 0, Music = 1, Hover = 2, Thinking = 3, Waiting = 4, Happy = 5, Eating = 6, Sleeping = 7;
+
     /// <summary>
-    /// mood: 0 — покой, 1 — играет музыка, 2 — наведение мыши (прыжок).
+    /// mood: Idle, Music (танцует), Hover (прыгает), Thinking (ИИ думает — точки), Waiting (ждёт ответа — «!»),
+    /// Happy (радуется — сердечки), Eating (ест файл — жуёт), Sleeping (спит — глаза закрыты, «z»).
     /// kick — сила удара бита 0…1, flip — смотреть влево.
     /// </summary>
     public static void Draw(SKCanvas c, Info ch, SKRect box, double t, int mood, bool flip, float kick = 0, float alpha = 1)
@@ -729,13 +733,18 @@ public static class Characters
             sy = 1 - 0.06f * (1 - b); sx = 1 + 0.04f * (1 - b);
             rot = (float)Math.Sin(t * 2.6) * (ch.Cat is "riders" or "moto" ? 7 : 4);
         }
-        else if (mood == 2) lift = (float)Math.Abs(Math.Sin(t * 9)) * 9;
+        else if (mood == Hover) lift = (float)Math.Abs(Math.Sin(t * 9)) * 9;
+        else if (mood == Happy) { lift = (float)Math.Abs(Math.Sin(t * 7)) * 8; rot = (float)Math.Sin(t * 7) * 5; }
+        else if (mood == Eating) { lift = 0; float chew = (float)Math.Abs(Math.Sin(t * 12)); sy = 1 - 0.08f * chew; sx = 1 + 0.06f * chew; }
+        else if (mood == Sleeping) { lift = 0; sy = 1 + 0.025f * (float)Math.Sin(t * 1.6); }
+        else if (mood == Thinking) { lift = 0.8f; rot = (float)Math.Sin(t * 1.2) * 6; }
+        else if (mood == Waiting) { lift = (float)Math.Abs(Math.Sin(t * 3)) * 2; }
         else
         {
             lift = (float)(Math.Sin(t * (floaty ? 1.8 : 2.2)) * 0.5 + 0.5) * (floaty ? 5 : 1.6f);
             if (ch.Cat is "riders") rot = (float)Math.Sin(t * 1.3) * 4;
         }
-        bool blink = (t % 3.7) < 0.13;
+        bool blink = mood == Sleeping || (mood != Eating && (t % 3.7) < 0.13);
         float spin = (float)(t * (mood == 1 ? 540 : 200) % 360);
         byte A(byte a) => (byte)(a * alpha);
 
@@ -808,5 +817,79 @@ public static class Characters
             if (saved >= 0) c.RestoreToCount(saved);
         }
         c.Restore();
+        Overlay(c, box, sc, t, mood, alpha);
+    }
+
+    static readonly SKPaint ov = new() { IsAntialias = true };
+    static readonly SKPaint zp = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
+
+    /// <summary>Значки настроения над персонажем: точки «думаю», «!», сердечки, крошки, «z».</summary>
+    static void Overlay(SKCanvas c, SKRect box, float sc, double t, int mood, float alpha)
+    {
+        if (mood is Idle or Music or Hover) return;
+        float x0 = box.MidX - 50 * sc, y0 = box.MidY - 50 * sc;
+        SKPoint P(float x, float y) => new(x0 + x * sc, y0 + y * sc);
+        byte A(double a) => (byte)Math.Clamp(255 * a * alpha, 0, 255);
+        switch (mood)
+        {
+            case Thinking:
+                for (int i = 0; i < 3; i++)
+                {
+                    float k = (float)(0.5 + 0.5 * Math.Sin(t * 5 - i * 0.9));
+                    var p = P(66 + i * 11, 10 - k * 5);
+                    ov.Color = new SKColor(255, 255, 255, A(0.45 + 0.55 * k));
+                    c.DrawCircle(p.X, p.Y, (3.2f + k) * sc, ov);
+                }
+                break;
+            case Waiting:
+            {
+                var p = P(84, 12);
+                float k = (float)(0.85 + 0.15 * Math.Sin(t * 6));
+                ov.Color = new SKColor(255, 159, 10, A(1));
+                c.DrawCircle(p.X, p.Y, 9 * sc * k, ov);
+                ov.Color = new SKColor(255, 255, 255, A(1));
+                c.DrawRoundRect(new SKRect(p.X - 1.6f * sc, p.Y - 5.5f * sc, p.X + 1.6f * sc, p.Y + 1.5f * sc), 1.4f * sc, 1.4f * sc, ov);
+                c.DrawCircle(p.X, p.Y + 4 * sc, 1.7f * sc, ov);
+                break;
+            }
+            case Happy:
+                for (int i = 0; i < 3; i++)
+                {
+                    double ph = (t * 0.9 + i / 3.0) % 1;
+                    var p = P(20 + i * 30 + (float)Math.Sin(t * 3 + i) * 4, 30 - (float)ph * 30);
+                    float r = (4 + i % 2) * sc;
+                    ov.Color = new SKColor(255, 90, 130, A(1 - ph));
+                    using var hp = new SKPath();
+                    hp.MoveTo(p.X, p.Y + r * 0.9f);
+                    hp.CubicTo(p.X - r * 1.6f, p.Y - r * 0.2f, p.X - r * 0.7f, p.Y - r * 1.4f, p.X, p.Y - r * 0.5f);
+                    hp.CubicTo(p.X + r * 0.7f, p.Y - r * 1.4f, p.X + r * 1.6f, p.Y - r * 0.2f, p.X, p.Y + r * 0.9f);
+                    c.DrawPath(hp, ov);
+                }
+                break;
+            case Eating:
+                for (int i = 0; i < 4; i++)
+                {
+                    double ph = (t * 1.6 + i * 0.25) % 1;
+                    var p = P(40 + i * 7 + (float)ph * (i % 2 == 0 ? -10 : 10), 62 + (float)ph * 26);
+                    ov.Color = new SKColor(230, 190, 120, A(1 - ph));
+                    c.DrawRect(p.X - 1.6f * sc, p.Y - 1.6f * sc, 3.2f * sc, 3.2f * sc, ov);
+                }
+                break;
+            case Sleeping:
+                for (int i = 0; i < 2; i++)
+                {
+                    double ph = (t * 0.45 + i * 0.5) % 1;
+                    var p = P(70 + (float)ph * 18, 22 - (float)ph * 20);
+                    float size = (8 + i * 3 + (float)ph * 4) * sc;
+                    // буква «z» линиями — без шрифтов
+                    zp.Color = new SKColor(200, 210, 255, A(Math.Sin(ph * Math.PI)));
+                    zp.StrokeWidth = Math.Max(1.2f, size * 0.16f);
+                    using var z = new SKPath();
+                    z.MoveTo(p.X, p.Y - size * 0.7f); z.LineTo(p.X + size * 0.6f, p.Y - size * 0.7f);
+                    z.LineTo(p.X, p.Y); z.LineTo(p.X + size * 0.6f, p.Y);
+                    c.DrawPath(z, zp);
+                }
+                break;
+        }
     }
 }

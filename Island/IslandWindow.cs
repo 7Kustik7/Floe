@@ -173,13 +173,32 @@ public sealed class IslandWindow : LayeredWindow, IFrame
     float ActivityExtra()
     {
         var a = Activity();
-        float extra = a switch { "call" => 112, "timer" => 112, "jarvis" => 150, "agent" => 150, "music" => 96, _ => 0 };
+        float extra = a switch { "call" => 112, "timer" => 112, "jarvis" => 150, "agent" => 150, "music" => 96, "download" => 190, "dictation" => 170, _ => 0 };
         if (a == "music" && Store.S.CollapsedText > 0) extra += 180;
+        if (a == "timer" && (Widgets?.TimerLabel ?? "").Length > 0) extra += 80;
+        if (a == "none") extra = Store.S.IdleInfo switch { 2 => 70, 3 => 130, _ => 0 };
         if (AppHost.MicMuted) extra = extra == 0 ? 52 : extra + 22;
+        int dots = PrivacyCount;
+        if (dots > 0) extra += 10 + dots * 9;
+        if (ShelfModule.Count > 0 && a is "none" or "music") extra += 34;
         return extra;
     }
 
-    bool IdleVisible => Store.S.IdleWidthPercent > 0 || Activity() != "none" || AppHost.MicMuted;
+    bool IdleVisible => Store.S.IdleWidthPercent > 0 || Activity() != "none" || AppHost.MicMuted || PrivacyCount > 0;
+    static int PrivacyCount => Store.S.PrivacyDots ? (PrivacyDots.Cam ? 1 : 0) + (PrivacyDots.Mic ? 1 : 0) : 0;
+
+    /// <summary>Гирлянда и снег: в праздники (1 дек — 15 янв), всегда или никогда.</summary>
+    static bool HolidayOn
+    {
+        get
+        {
+            int m = Store.S.HolidayDecor;
+            if (m == 1) return true;
+            if (m == 2) return false;
+            var d = DateTime.Now;
+            return d.Month == 12 || (d.Month == 1 && d.Day <= 15);
+        }
+    }
 
     (float w, float h) TargetSize()
     {
@@ -285,9 +304,27 @@ public sealed class IslandWindow : LayeredWindow, IFrame
         Kick();
     }
 
+    (string text, string glyph, Action act)[] peekActions;
+
+    /// <summary>Карточка события с кнопками: «+10 мин», «Ещё раз», ✓. Пока курсор на ней — не раскрывается и не прячется.</summary>
+    public void ShowCard(string glyph, string title, string sub, SKColor color, int ms, params (string text, string glyph, Action act)[] actions)
+    {
+        if (sleeping || hidden || State == IState.Expanded || Store.S.DoNotDisturb) return;
+        ShowPeek(glyph, title, sub, color, -1, null, ms);
+        if (State == IState.Peek) peekActions = actions;
+    }
+
+    int moodOverride; long moodUntil;
+    /// <summary>Персонаж ненадолго меняет настроение: радуется лайку, ест файл и т. п.</summary>
+    public void Mood(int mood, double seconds) { moodOverride = mood; moodUntil = Now + (long)(seconds * 1000); Kick(); }
+
+    /// <summary>Курсор над пилюлей с кнопками — не раскрываем островок.</summary>
+    bool HoldPill => (State == IState.Peek && peekActions != null) || Activity() == "dictation";
+
     public void ShowPeek(string glyph, string title, string sub, SKColor color, float bar = -1, SKBitmap cover = null, int ms = 2400)
     {
         if (sleeping || hidden || State == IState.Expanded) return;
+        peekActions = null;
         peekGlyph = glyph; peekTitle = title ?? ""; peekSub = sub ?? ""; peekColor = color; peekBar = bar; peekCover = cover;
         peekUntil = Now + ms;
         SetState(IState.Peek);
@@ -358,6 +395,17 @@ public sealed class IslandWindow : LayeredWindow, IFrame
         {
             if (!ShapeRect.Contains(x, y)) return;
             if (AppHost.Jarvis?.State == JState.Speaking) { AppHost.Jarvis.StopSpeaking(); return; }   // щелчок — замолчать
+            // кнопки на карточке события или на пилюле (диктовка)
+            var pz = ui.Hit(x, y);
+            if (pz != null && pz.Click != null && (pz.Id.StartsWith("pk:") || pz.Id.StartsWith("pill:")))
+            {
+                bool card = pz.Id.StartsWith("pk:");
+                try { pz.Click(); } catch (Exception ex) { Log.Write(ex); }
+                if (card) { peekActions = null; peekUntil = 0; SetState(IState.Idle); }
+                Kick();
+                return;
+            }
+            if (HoldPill && State != IState.Peek) return;
             if (State == IState.Peek || State == IState.Hover || State == IState.Idle) Expand();
             return;
         }
@@ -511,7 +559,7 @@ public sealed class IslandWindow : LayeredWindow, IFrame
         if ((State == IState.Idle || State == IState.Hover || State == IState.Peek) && hoverSince > 0)
         {
             if (!still) hoverSince = 0;
-            else if (now - hoverSince >= Store.S.HoverDelay) { hoverSince = 0; Expand(); }
+            else if (now - hoverSince >= Store.S.HoverDelay && !HoldPill) { hoverSince = 0; Expand(); }
         }
 
         // уход курсора → сворачивание (с допуском по краям)
@@ -560,12 +608,14 @@ public sealed class IslandWindow : LayeredWindow, IFrame
         bool eq = AppHost.Media.Playing && Store.S.EqAnimation && collA > 0.01f && Activity() == "music";
         bool charAnim = collA > 0.01f && CharVisible(Activity()) != null;
         eq |= charAnim;   // персонаж двигается — перерисовываем свёрнутый островок, как эквалайзер
-        if (Store.S.IdleClock && collA > 0.01f && Activity() == "none")
+        eq |= collA > 0.01f && !Power.Sleeping && (HolidayOn || (Store.S.WaveEdge && AppHost.Media.Playing && Activity() == "music"));
+        eq |= peekA > 0.01f && peekActions != null;
+        if (Store.S.IdleInfo > 0 && collA > 0.01f && Activity() == "none")
         {
             string clk = DateTime.Now.ToString("HH:mm");
             if (clk != lastClock) { lastClock = clk; dirty = true; }
         }
-        bool liveText = collA > 0.01f && (Activity() is "call" or "timer" or "agent" or "jarvis");
+        bool liveText = collA > 0.01f && (Activity() is "call" or "timer" or "agent" or "jarvis" or "dictation" or "download");
         bool moduleAnim = expanded && contentA > 0 && current != null && (current.Animating || now - shownAt < 700);
         bool moduleTick = expanded && current != null && current.Ticking;
 
@@ -632,8 +682,10 @@ public sealed class IslandWindow : LayeredWindow, IFrame
         var w = Widgets;
         var jv = AppHost.Jarvis;
         if (jv != null && jv.State is JState.Listening or JState.Thinking or JState.Speaking) return "jarvis";
+        if (jv != null && (jv.Dictating || jv.DictBusy)) return "dictation";
         if (w != null && w.TimerRunning) return "timer";
         if (Store.S.AgentInIsland && AppHost.Agents != null && AppHost.Agents.AnyWorking) return "agent";
+        if (Store.S.DownloadsPill && DownloadWatch.Active) return "download";
         if (AppHost.Media.Playing) return "music";
         return "none";
     }
@@ -644,7 +696,7 @@ public sealed class IslandWindow : LayeredWindow, IFrame
     {
         var tok = Themes.Current;
         var shape = ShapeRect;
-        SKRect? clip = partial ? new SKRect(shape.Left - 12, 0, shape.Right + 12, shape.Bottom + 12) : null;
+        SKRect? clip = partial ? new SKRect(shape.Left - 24, 0, shape.Right + 24, shape.Bottom + 34) : null;
         var c = BeginDraw(clip);
         ui.BeginFrame(dt);
         Gfx.Alpha = shapeA;
@@ -686,6 +738,9 @@ public sealed class IslandWindow : LayeredWindow, IFrame
             if (peekA > 0.01f) { Gfx.Alpha = baseA * peekA; DrawPeek(c, shape); }
             if (contentA > 0.01f) { Gfx.Alpha = baseA * contentA; DrawExpanded(c, dt); }
             c.Restore();
+            // снаружи пилюли: жидкая волна под музыку, гирлянда и снег
+            float outA = Math.Max(collA, peekA);
+            if (outA > 0.01f) { Gfx.Alpha = baseA * outA; DrawOutside(c, shape); }
         }
         else if (blurOn) UpdateRegion(null);
         Gfx.Alpha = 1;
@@ -723,10 +778,106 @@ public sealed class IslandWindow : LayeredWindow, IFrame
 
     void DrawCharacter(SKCanvas c, Characters.Info ch, SKRect box, double sec)
     {
-        int mood = State == IState.Hover ? 2 : AppHost.Media.Playing && Activity() == "music" ? 1 : 0;
+        int mood = CurrentMood();
         bool flip = false;
         if (Native.GetCursorPos(out POINT cp)) flip = (cp.X - X) / Scale < box.MidX - 6;    // смотрит в сторону курсора
         Characters.Draw(c, ch, box, sec, mood, flip, ProgressBar.Live ? ProgressBar.Kick : 0, Gfx.Alpha);
+    }
+
+    int CurrentMood()
+    {
+        if (Now < moodUntil) return moodOverride;
+        if (State == IState.Hover) return Characters.Hover;
+        var jv = AppHost.Jarvis;
+        if (AiChat.Busy || jv?.State == JState.Thinking) return Characters.Thinking;
+        if (jv?.State == JState.Listening || jv?.Dictating == true) return Characters.Waiting;
+        if (AppHost.Media.Playing && Activity() == "music") return Characters.Music;
+        if (IdleTime.Seconds > 600 || DateTime.Now.Hour < 6) return Characters.Sleeping;
+        return Characters.Idle;
+    }
+
+    // ----- снаружи пилюли -----
+    float waveLv;
+
+    void DrawOutside(SKCanvas c, SKRect s)
+    {
+        double sec = clock.Elapsed.TotalSeconds;
+        float r = Math.Min(s.Height / 2, 14);
+        // жидкий край: волна под пилюлей качается под музыку
+        if (Store.S.WaveEdge && collA > 0.01f && Activity() == "music" && AppHost.Media.Playing)
+        {
+            float lv = ProgressBar.Live ? Math.Clamp(ProgressBar.Level * 1.4f + ProgressBar.Kick * 0.6f, 0, 1) : 0.35f + 0.15f * (float)Math.Sin(sec * 2.2);
+            waveLv = Ease.To(waveLv, lv, 14f, 0.016f);
+            float x0 = s.Left + r, x1 = s.Right - r, y = s.Bottom - 1;
+            using var wp = new SKPath();
+            wp.MoveTo(x0, y);
+            for (float x = x0; x <= x1; x += 2)
+            {
+                float u = (x - x0) / (x1 - x0);
+                float env = (float)Math.Sin(u * Math.PI);
+                float wv = (float)(Math.Sin(u * 9 + sec * 4.2) * 0.6 + Math.Sin(u * 17 - sec * 6.1) * 0.4);
+                wp.LineTo(x, y + env * (2 + waveLv * 7) * (0.65f + 0.35f * wv));
+            }
+            wp.LineTo(x1, y); wp.Close();
+            var col = Themes.Album;
+            using var fp = new SKPaint { IsAntialias = true, Shader = SKShader.CreateLinearGradient(new SKPoint(0, y), new SKPoint(0, y + 10), new[] { Gfx.A(col.WithAlpha(200)), Gfx.A(col.WithAlpha(40)) }, null, SKShaderTileMode.Clamp) };
+            c.DrawPath(wp, fp);
+        }
+        if (!HolidayOn || Power.Sleeping) return;
+        // гирлянда: провод провисает дугами вдоль нижнего края, лампочки мерцают
+        {
+            float x0 = s.Left + r * 0.7f, x1 = s.Right - r * 0.7f, y = s.Bottom + 1;
+            int swags = Math.Max(2, (int)((x1 - x0) / 70));
+            float seg = (x1 - x0) / swags;
+            using var wire = new SKPath();
+            wire.MoveTo(x0, y);
+            for (int i = 0; i < swags; i++) wire.QuadTo(x0 + seg * (i + 0.5f), y + 9, x0 + seg * (i + 1), y);
+            using (var wpn = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.1f, Color = Gfx.A(new SKColor(60, 90, 60, 220)) })
+                c.DrawPath(wire, wpn);
+            SKColor[] cols = { new(255, 69, 58), new(255, 214, 10), new(48, 209, 88), new(10, 132, 255), new(191, 90, 242) };
+            int n = swags * 4;
+            using var bp = new SKPaint { IsAntialias = true };
+            using var gp = new SKPaint { IsAntialias = true, MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 3) };
+            for (int i = 0; i < n; i++)
+            {
+                float t = (i + 0.5f) / n;
+                int sw = Math.Min(swags - 1, (int)(t * swags));
+                float u = t * swags - sw;
+                float bx = x0 + seg * (sw + u);
+                float by = y + 9 * 2 * u * (1 - u) + 2.6f;      // на дуге провода
+                var col = cols[i % cols.Length];
+                float tw = 0.45f + 0.55f * (float)Math.Max(0, Math.Sin(sec * 2.4 + i * 1.9));
+                gp.Color = Gfx.A(col.WithAlpha((byte)(150 * tw)));
+                c.DrawCircle(bx, by + 1, 4.2f, gp);
+                bp.Color = Gfx.A(Gfx.Mix(col, SKColors.White, 0.25f * tw));
+                c.DrawOval(new SKRect(bx - 1.9f, by - 1.2f, bx + 1.9f, by + 3.4f), bp);
+            }
+        }
+        // снежинки падают рядом с островком
+        using (var sp = new SKPaint { IsAntialias = true })
+        {
+            for (int i = 0; i < 9; i++)
+            {
+                double ph = (sec * (0.18 + (i % 3) * 0.05) + i * 0.137) % 1;
+                float fx = s.Left - 14 + (float)((i * 0.618034) % 1) * (s.Width + 28) + (float)Math.Sin(sec * 1.3 + i) * 5;
+                float fy = s.Top + 4 + (float)ph * (s.Height + 26);
+                if (fx > s.Left + 2 && fx < s.Right - 2 && fy < s.Bottom + 2) continue;   // не поверх самой пилюли
+                float a = (float)Math.Sin(ph * Math.PI);
+                sp.Color = Gfx.A(new SKColor(255, 255, 255, (byte)(200 * a)));
+                c.DrawCircle(fx, fy, 1.2f + (i % 3) * 0.5f, sp);
+            }
+        }
+    }
+
+    /// <summary>Кольцо прогресса вокруг значка (таймер, загрузка). spin ≥ 0 — бегущая дуга.</summary>
+    static void Ring(SKCanvas c, float cx, float cy, float rad, float v, SKColor col, double spin = -1)
+    {
+        using var p = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.2f, StrokeCap = SKStrokeCap.Round, Color = Gfx.A(col.WithAlpha(60)) };
+        var rr = new SKRect(cx - rad, cy - rad, cx + rad, cy + rad);
+        c.DrawCircle(cx, cy, rad, p);
+        p.Color = Gfx.A(col);
+        if (spin >= 0) c.DrawArc(rr, (float)(spin * 300 % 360), 90, false, p);
+        else c.DrawArc(rr, -90, 360 * Math.Clamp(v, 0.001f, 1), false, p);
     }
 
     void DrawCollapsed(SKCanvas c, SKRect s)
@@ -743,6 +894,23 @@ public sealed class IslandWindow : LayeredWindow, IFrame
             Gfx.Icon(c, "", new SKRect(rightEdge - 18, s.Top, rightEdge, s.Bottom), 13, new SKColor(255, 69, 58));
             rightEdge -= 24;
         }
+        // камера (зелёная) и микрофон (оранжевая) заняты другой программой
+        if (Store.S.PrivacyDots && (PrivacyDots.Cam || PrivacyDots.Mic))
+        {
+            if (PrivacyDots.Cam) { Gfx.Circle(c, rightEdge - 3.5f, s.MidY, 3.5f, new SKColor(48, 209, 88)); rightEdge -= 9; }
+            if (PrivacyDots.Mic) { Gfx.Circle(c, rightEdge - 3.5f, s.MidY, 3.5f, new SKColor(255, 159, 10)); rightEdge -= 9; }
+            rightEdge -= 6;
+        }
+        // на полке лежат файлы — значок с числом
+        if (ShelfModule.Count > 0 && act is "none" or "music")
+        {
+            var br = new SKRect(rightEdge - 30, s.MidY - 9, rightEdge, s.MidY + 9);
+            Gfx.Fill(c, br, 9, Themes.Accent.WithAlpha(60));
+            Gfx.Icon(c, "", new SKRect(br.Left + 3, br.Top, br.Left + 15, br.Bottom), 10, Themes.Accent);
+            Gfx.Text(c, ShelfModule.Count.ToString(), new SKRect(br.Left + 15, br.Top, br.Right - 3, br.Bottom), 11, Themes.Accent, true, Align.Center);
+            rightEdge -= 36;
+        }
+
         // волна голоса сверху во время звонка
         if (act == "call" && Store.S.VoiceWave)
         {
@@ -768,9 +936,83 @@ public sealed class IslandWindow : LayeredWindow, IFrame
                     float cs0 = h - 5;
                     DrawCharacter(c, chIdle, new SKRect(s.Left + pad * 0.6f, s.MidY - cs0 / 2, s.Left + pad * 0.6f + cs0, s.MidY + cs0 / 2), sec);
                 }
-                if (Store.S.IdleClock && s.Width > 60)
-                    Gfx.Text(c, DateTime.Now.ToString("HH:mm"), s, 12.5f, tok.Text, true, Align.Center);
+                {
+                    int info = Store.S.IdleInfo;
+                    string now = DateTime.Now.ToString("HH:mm");
+                    bool chr = CharVisible(act) != null;
+                    if (info == 1 && s.Width > 60)
+                        Gfx.Text(c, now, s, 12.5f, tok.Text, true, Align.Center);
+                    else if (info == 2 && s.Width > 90)
+                    {
+                        var W = AppHost.Weather;
+                        Gfx.Text(c, now, new SKRect(s.Left + (chr ? h + 4 : pad), s.Top, s.MidX + 10, s.Bottom), 12.5f, tok.Text, true);
+                        if (W != null && W.Ok)
+                        {
+                            var wr = new SKRect(rightEdge - 34, s.Top, rightEdge, s.Bottom);
+                            Gfx.Text(c, $"{Math.Round(W.Temp):0}°", wr, 12.5f, tok.Text, true, Align.Right);
+                            Gfx.Emoji(c, W.Emoji, new SKRect(wr.Left - 14, s.Top, wr.Left + 4, s.Bottom), 12);
+                        }
+                    }
+                    else if (info == 3 && s.Width > 120)
+                    {
+                        var st = AppHost.Stats;
+                        float bps = WidgetsModule.DownBps;
+                        string net = bps >= 1 << 20 ? $"{bps / (1 << 20):0.0} МБ/с" : $"{bps / 1024:0} КБ/с";
+                        var tr = new SKRect(s.Left + (chr ? h + 2 : pad), s.Top, rightEdge, s.Bottom);
+                        Gfx.Text(c, $"CPU {st.Cpu}%  ·  {st.RamUsedGb:0.0} ГБ  ·  ↓{net}", tr, 11.5f, tok.Text, true, chr ? Align.Right : Align.Center);
+                    }
+                }
                 break;
+            case "dictation":
+            {
+                var jv = AppHost.Jarvis;
+                var red = new SKColor(255, 69, 58);
+                if (jv.DictBusy)
+                {
+                    Ring(c, left.Left + 8, s.MidY, 6.5f, 0, Jarvis.Cyan, sec);
+                    Gfx.Text(c, L.T("Распознаю…"), new SKRect(left.Left + 22, s.Top, rightEdge, s.Bottom), 12.5f, Jarvis.Cyan, true, Align.Right);
+                    break;
+                }
+                float pulse = 0.6f + 0.4f * (float)Math.Sin(sec * 5);
+                Gfx.Circle(c, left.Left + 4, s.MidY, 3.5f, red.WithAlpha((byte)(255 * pulse)));
+                Gfx.Icon(c, "", new SKRect(left.Left + 10, s.Top, left.Left + 26, s.Bottom), 13, tok.Text);
+                // полоски громкости
+                float lv = Math.Min(1, jv.Level * 14);
+                float bx0 = left.Left + 34;
+                for (int i = 0; i < 9; i++)
+                {
+                    float k = 0.25f + 0.75f * lv * (float)(0.55 + 0.45 * Math.Sin(sec * 11 + i * 1.3));
+                    float bh = 3 + 13 * k;
+                    Gfx.Fill(c, new SKRect(bx0 + i * 5, s.MidY - bh / 2, bx0 + i * 5 + 2.6f, s.MidY + bh / 2), 1.3f, tok.Text.WithAlpha(220));
+                }
+                Gfx.Text(c, Fmt(DateTime.Now - jv.DictStart), new SKRect(bx0 + 50, s.Top, rightEdge - 50, s.Bottom), 12.5f, tok.Dim, true);
+                // × — отмена, ✓ — вставить текст
+                var xr = new SKRect(rightEdge - 46, s.MidY - 10, rightEdge - 26, s.MidY + 10);
+                var okr = new SKRect(rightEdge - 20, s.MidY - 10, rightEdge, s.MidY + 10);
+                Gfx.Fill(c, xr, 10, tok.CardHover);
+                Gfx.Icon(c, "", xr, 9, tok.Text);
+                Gfx.Fill(c, okr, 10, red);
+                Gfx.Icon(c, "", okr, 9, SKColors.White);
+                ui.Add(xr, "pill:dcancel", () => jv.StopDictation(false));
+                ui.Add(okr, "pill:dstop", () => jv.StopDictation(true));
+                break;
+            }
+            case "download":
+            {
+                var d = DownloadWatch.Current;
+                var blue = new SKColor(10, 132, 255);
+                Ring(c, left.Left + 8, s.MidY, 6.5f, 0, blue, sec);
+                Gfx.Icon(c, "", new SKRect(left.Left + 2, s.Top, left.Left + 14, s.Bottom), 8, blue);
+                if (d != null)
+                {
+                    string info = DownloadWatch.Size(d.Size) + (d.Speed > 0 ? " · " + DownloadWatch.Size(d.Speed) + "/с" : "");
+                    var ir = new SKRect(rightEdge - 100, s.Top, rightEdge, s.Bottom);
+                    Gfx.Text(c, info, ir, 11.5f, blue, true, Align.Right);
+                    Gfx.Text(c, d.Name, new SKRect(left.Left + 22, s.Top, ir.Left - 6, s.Bottom), 12, tok.Text);
+                }
+                break;
+            }
+
             case "call":
                 Gfx.Circle(c, left.Left + 4, s.MidY, 4, new SKColor(48, 209, 88));
                 Gfx.Icon(c, "", new SKRect(left.Left + 10, s.Top, left.Left + 28, s.Bottom), 13, new SKColor(48, 209, 88));
@@ -812,9 +1054,15 @@ public sealed class IslandWindow : LayeredWindow, IFrame
                 break;
             }
             case "timer":
-                Gfx.Icon(c, "", new SKRect(left.Left, s.Top, left.Left + 18, s.Bottom), 14, new SKColor(255, 159, 10));
-                Gfx.Text(c, Widgets?.TimerText ?? "", new SKRect(rightEdge - 70, s.Top, rightEdge, s.Bottom), 13, new SKColor(255, 159, 10), true, Align.Right);
+            {
+                var orange = new SKColor(255, 159, 10);
+                Ring(c, left.Left + 8, s.MidY, 6.5f, Widgets?.TimerProgress ?? 0, orange);
+                string lbl = Widgets?.TimerLabel ?? "";
+                var tr = new SKRect(rightEdge - 70, s.Top, rightEdge, s.Bottom);
+                Gfx.Text(c, Widgets?.TimerText ?? "", tr, 13, orange, true, Align.Right);
+                if (lbl.Length > 0) Gfx.Text(c, lbl, new SKRect(left.Left + 22, s.Top, tr.Left - 4, s.Bottom), 12.5f, tok.Text, true);
                 break;
+            }
             case "music":
                 float cs = Math.Min(22, h - 10);
                 var cr = new SKRect(left.Left, s.MidY - cs / 2, left.Left + cs, s.MidY + cs / 2);
@@ -881,7 +1129,28 @@ public sealed class IslandWindow : LayeredWindow, IFrame
         var icon = new SKRect(r.Left + 14, r.MidY - 17, r.Left + 48, r.MidY + 17);
         if (peekCover != null) Gfx.Image(c, peekCover, icon, 9);
         else Gfx.Icon(c, peekGlyph, icon, 19, peekColor);
-        float textRight = peekBar >= 0 ? r.Right - 116 : r.Right - 18;
+        var acts = peekActions;
+        float actW = 0;
+        if (acts != null) foreach (var a in acts) actW += (a.text.Length > 0 ? 18 + a.text.Length * 7.2f : 30) + 6;
+        float textRight = acts != null ? r.Right - 14 - actW : peekBar >= 0 ? r.Right - 116 : r.Right - 18;
+        if (acts != null)
+        {
+            float bx = r.Right - 14;
+            for (int i = acts.Length - 1; i >= 0; i--)
+            {
+                var a = acts[i];
+                float bw = a.text.Length > 0 ? 18 + a.text.Length * 7.2f : 30;
+                var br = new SKRect(bx - bw, r.MidY - 15, bx, r.MidY + 15);
+                bool primary = a.text.Length == 0;
+                float hv = ui.Hov("pk:" + i);
+                Gfx.Fill(c, br, 15, primary ? Gfx.Mix(peekColor, SKColors.White, hv * 0.15f) : Gfx.Mix(tok.CardHover, tok.Text.WithAlpha(60), hv * 0.5f));
+                if (a.glyph.Length > 0) Gfx.Icon(c, a.glyph, br, 12, primary ? SKColors.White : tok.Text);
+                else Gfx.Text(c, a.text, br, 12, tok.Text, true, Align.Center);
+                ui.Add(br, "pk:" + i, a.act);
+                bx -= bw + 6;
+            }
+        }
+
         if (string.IsNullOrEmpty(peekSub)) Gfx.Text(c, peekTitle, new SKRect(icon.Right + 12, r.Top, textRight, r.Bottom), 14, tok.Text, true);
         else
         {

@@ -12,9 +12,10 @@ namespace MyNotch;
 /// <summary>Связывает всё вместе: сервисы, окна, горячие клавиши, трей, сон в играх, сторож.</summary>
 public static class AppHost
 {
-    public const string Version = "4.40";
+    public const string Version = "4.41";
     public static readonly string[] WhatsNew =
     {
+        "4.41: вкладка «Погода» с почасовым прогнозом и карточками; пилюля показывает часы с погодой, загрузки, камеру и микрофон, таймер с подписью, гирлянду; кнопки «+10 мин» и «Ещё раз»; настроения персонажей; диктовка Ctrl+Alt+D.",
         "4.40: Floe обновляется сам; погода для любого курорта; лайки в Spotify, YouTube Music, VK и Apple Music; новые мягкие персонажи вместо пиксельных.",
         "4.39: ИИ-чат с файлами (Ctrl+Alt+A), напоминания понимают время из текста и голоса, 25 пиксельных персонажей на островке.",
         "4.38: календарь показывает название месяца (было «LLLL»), в Floe Studio версия больше не налезает на заголовок.",
@@ -89,6 +90,7 @@ public static class AppHost
     public static MediaService Media { get; private set; }
     public static CallMonitor Calls { get; private set; }
     public static WeatherService Weather { get; private set; }
+    public static WeatherDetails WeatherFull { get; } = new();
     public static SnapWindow Snap { get; private set; }
     public static SkiWeather Ski { get; private set; }
     public static LyricsService Lyrics { get; private set; }
@@ -158,7 +160,7 @@ public static class AppHost
 
         Frames.Start(Dq);
         Island = new IslandWindow();
-        Island.SetModules(new IModule[] { new MusicModule(), new WidgetsModule(), new LauncherModule(), new ChatModule(), new ClipboardModule(), new ShelfModule(), new ControlsModule(), new AgentsModule(), new SystemModule(), new AlertsModule() });
+        Island.SetModules(new IModule[] { new MusicModule(), new WidgetsModule(), new WeatherModule(), new LauncherModule(), new ChatModule(), new ClipboardModule(), new ShelfModule(), new ControlsModule(), new AgentsModule(), new SystemModule(), new AlertsModule() });
         Island.Handlers.Add(OnMessage);
         Native.AddClipboardFormatListener(Island.Hwnd);
         lastMonitor = Store.S.Monitor;
@@ -214,6 +216,7 @@ public static class AppHost
         };
         Lyrics.Changed += () => Island.Kick();
         Weather.Changed += () => Island.Kick();
+        DownloadWatch.Finished += name => { if (Store.S.DownloadsPill) { Notify("\uE896", L.T("Загрузка завершена"), name, new SKColor(48, 209, 88), true); Island.ShowPeek("\uE896", L.T("Загрузка завершена"), name, new SKColor(48, 209, 88)); Island.Mood(Characters.Happy, 3); } };
         Ski.Changed += () => Island.Kick();
         Quick.Changed += () => Dq.TryEnqueue(() => Island.Kick());
         Alerts.Added += a => Island.Kick();
@@ -229,7 +232,7 @@ public static class AppHost
         _ = Media.StartAsync();
         _ = Quick.InitAsync();
         _ = Alerts.InitToastsAsync();
-        if (!Store.S.TabsOff.Contains("widgets")) _ = Weather.RefreshAsync();
+        if (!Store.S.TabsOff.Contains("widgets") || Store.S.IdleInfo == 2) _ = Weather.RefreshAsync();
 
         Power.SleepChanged += OnSleep;
         Power.Start(Dq);
@@ -279,6 +282,21 @@ public static class AppHost
             if (m != MicMuted) { MicMuted = m; Island.Kick(); MicChanged?.Invoke(); }
         }
         if (tickCount % 4 == 0) _ = Alerts.PollAsync();
+        // состояния пилюли: камера/микрофон заняты, идущая загрузка, нагрузка ПК
+        if (Store.S.PrivacyDots && tickCount % 2 == 0)
+        {
+            bool pm = PrivacyDots.Mic, pc = PrivacyDots.Cam;
+            PrivacyDots.Poll();
+            if (pm != PrivacyDots.Mic || pc != PrivacyDots.Cam) Island.Kick();
+        }
+        if (Store.S.DownloadsPill)
+        {
+            bool da = DownloadWatch.Active;
+            DownloadWatch.Poll();
+            if (da || DownloadWatch.Active) Island.Kick();
+        }
+        if (Store.S.IdleInfo == 3 && Island.State != IState.Expanded) { if (tickCount % 2 == 0) Stats.Update(); WidgetsModule.SampleNet(); Island.Kick(); }
+        if (Store.S.IdleInfo == 2 && tickCount % 1800 == 900 && Store.S.TabsOff.Contains("widgets")) _ = Weather.RefreshAsync();
         if (tickCount % 15 == 0) WidgetsModule.CheckTodos();
         if (tickCount % 60 == 30) Cleaner.AutoCheck();
         if (tickCount % 1800 == 0 && !Store.S.TabsOff.Contains("widgets")) { _ = Weather.RefreshAsync(); if (Store.S.SkiWeather) _ = Ski.RefreshAsync(); }
@@ -385,6 +403,7 @@ public static class AppHost
                 case 11: Island.ToggleLock(); break;
                 case 12: Island.Expand(true); Island.Select("launcher"); Island.Get<LauncherModule>("launcher")?.Focus(); break;
                 case 19: Jarvis?.Listen(); break;
+                case 21: Jarvis?.ToggleDictation(); break;
                 case 20: Island.Expand(true); Island.Select("chat"); Island.Get<ChatModule>("chat")?.Focus(); break;
                 case >= 13 and <= 18:
                 {
@@ -413,10 +432,10 @@ public static class AppHost
     {
         UnregisterHotkeys();
         var s = Store.S;
-        keysSig = $"{s.KeyToggle}|{s.KeyClipboard}|{s.KeyMic}|{s.KeyHide}|{s.KeyShelf}|{s.KeyPlay}|{s.KeyNext}|{s.KeyPrev}|{s.KeyShot}|{s.KeyColor}|{s.KeyLock}|{s.KeyLauncher}|{s.LauncherQuickKeys}|{s.KeyJarvis}|{s.Jarvis}|{s.KeyChat}";
+        keysSig = $"{s.KeyToggle}|{s.KeyClipboard}|{s.KeyMic}|{s.KeyHide}|{s.KeyShelf}|{s.KeyPlay}|{s.KeyNext}|{s.KeyPrev}|{s.KeyShot}|{s.KeyColor}|{s.KeyLock}|{s.KeyLauncher}|{s.LauncherQuickKeys}|{s.KeyJarvis}|{s.Jarvis}|{s.KeyChat}|{s.KeyDictate}";
         var failed = new List<string>();
         var list = new (int id, HotKey key)[] { (1, s.KeyToggle), (2, s.KeyClipboard), (3, s.KeyMic), (4, s.KeyHide), (5, s.KeyShelf),
-            (6, s.KeyPlay), (7, s.KeyNext), (8, s.KeyPrev), (9, s.KeyShot), (10, s.KeyColor), (11, s.KeyLock), (12, s.KeyLauncher), (19, s.Jarvis ? s.KeyJarvis : null), (20, s.KeyChat) };
+            (6, s.KeyPlay), (7, s.KeyNext), (8, s.KeyPrev), (9, s.KeyShot), (10, s.KeyColor), (11, s.KeyLock), (12, s.KeyLauncher), (19, s.Jarvis ? s.KeyJarvis : null), (20, s.KeyChat), (21, s.KeyDictate) };
         foreach (var (id, k) in list)
         {
             if (k == null || k.Vk == 0) continue;
@@ -430,7 +449,7 @@ public static class AppHost
 
     public static void UnregisterHotkeys()
     {
-        for (int i = 1; i <= 20; i++) Native.UnregisterHotKey(Island.Hwnd, i);
+        for (int i = 1; i <= 21; i++) Native.UnregisterHotKey(Island.Hwnd, i);
     }
 
     [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);

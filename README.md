@@ -49,6 +49,11 @@ Everything is configured in a separate app, **Floe Studio**, that doesn't run in
 - Clipboard history with search and images, a shelf for dragging files
 - Quick launch (Alt+Space): apps, calculator, web search
 - AI chat (Ctrl+Alt+A) with your own free Gemini or Groq key — drop in images, PDF, Word, Excel or PowerPoint files
+- Weather tab: hourly and 7-day forecast, wind, humidity, pressure, sunrise/sunset, precipitation and UV cards
+- Live pill: time and weather, downloads, camera/mic in use dots, labeled timer with a ring, files on the shelf, holiday garland, liquid wave with music
+- Event cards with buttons: reminder "+10 min" / done, timer "Again"
+- Characters have moods: thinking, waiting, happy, eating a file, sleeping
+- Dictation (Ctrl+Alt+D): speak and the text is typed into any field
 - Notes and reminders that understand time: "call mom in 30 min", "tomorrow 9:00 meeting"
 - 25 cute animated characters — riders, bikes, holidays — that dance to your music
 - Controls: volume, brightness, Wi-Fi, Bluetooth, microphone, audio output
@@ -116,6 +121,11 @@ If you like Floe, a ⭐ helps other people find it.
 - История буфера обмена с поиском и картинками, полка для перетаскивания файлов
 - Быстрый запуск: программы, команды, калькулятор, поиск в интернете
 - ИИ-чат (Ctrl+Alt+A) с вашим бесплатным ключом Gemini или Groq: можно перетащить картинки, PDF, Word, Excel, PowerPoint
+- Вкладка «Погода»: прогноз по часам и на неделю, ветер, влажность, давление, восход и закат, осадки, УФ
+- Живая пилюля: часы и погода, загрузки, точки занятых камеры и микрофона, таймер с подписью и кольцом, файлы на полке, новогодняя гирлянда, жидкая волна под музыку
+- Карточки событий с кнопками: напоминание «+10 мин» / готово, таймер «Ещё раз»
+- У персонажей настроения: думает, ждёт, радуется, ест файл, спит
+- Диктовка (Ctrl+Alt+D): говорите — текст печатается в любое поле
 - Заметки и напоминания понимают время: «позвонить маме через 30 минут», «завтра в 9 встреча»; голосом — «Джарвис, напомни…»
 - 25 персонажей: райдеры, мото, праздники — моргают и танцуют под музыку в свёрнутом островке
 - Управление: звук, яркость, Wi-Fi, Bluetooth, микрофон, устройства вывода

@@ -164,7 +164,7 @@ public class AppSettings
     public int Monitor { get; set; } = -1;                // -1 основной, -2 где курсор, 0..N
 
     // ----- Островок -----
-    public List<string> TabOrder { get; set; } = new() { "music", "widgets", "launcher", "chat", "clipboard", "shelf", "controls", "agents", "system", "alerts" };
+    public List<string> TabOrder { get; set; } = new() { "music", "widgets", "weather", "launcher", "chat", "clipboard", "shelf", "controls", "agents", "system", "alerts" };
     public bool KeepRamLow { get; set; } = false;
     // уведомления
     public bool ToastsOnIsland { get; set; } = true;      // показывать уведомления Windows на островке
@@ -178,7 +178,13 @@ public class AppSettings
     public string Birthday { get; set; } = "";             // «14.12» — в этот день торт и шарики
     public bool CharacterMusic { get; set; } = true;
     public bool AutoUpdateGitHub { get; set; } = true;     // при запуске и раз в 6 часов ставить новую версию из релизов GitHub       // танцует вместо эквалайзера, пока играет музыка
-    public bool IdleClock { get; set; } = false;          // часы в покое, когда ничего не играет
+    public bool IdleClock { get; set; } = false;
+    public int IdleInfo { get; set; } = -1;                // пилюля в покое: 0 — ничего, 1 — часы, 2 — часы и погода, 3 — нагрузка ПК (-1 — ещё не выбрано)
+    public bool PrivacyDots { get; set; } = true;          // точки «микрофон/камера заняты»
+    public bool DownloadsPill { get; set; } = true;        // показывать идущую загрузку
+    public int HolidayDecor { get; set; } = 0;             // гирлянда и снег: 0 — в праздники, 1 — всегда, 2 — нет
+    public bool WaveEdge { get; set; } = true;             // жидкая волна под пилюлей под музыку
+    public HotKey KeyDictate { get; set; } = new(Native.MOD_CONTROL | Native.MOD_ALT, 0x44);   // Ctrl+Alt+D — голос в текст          // часы в покое, когда ничего не играет
     public bool TabWheel { get; set; } = true;            // колёсико над вкладками листает их
     // звонки
     public bool MicBanner { get; set; } = true;           // плашка при включении/выключении микрофона
@@ -346,11 +352,11 @@ public class AppSettings
 
     public string LastVersion { get; set; } = "";
 
-    public static readonly string[] AllTabs = { "music", "widgets", "launcher", "chat", "clipboard", "shelf", "controls", "agents", "system", "alerts" };
+    public static readonly string[] AllTabs = { "music", "widgets", "weather", "launcher", "chat", "clipboard", "shelf", "controls", "agents", "system", "alerts" };
 
     public void Fix()
     {
-        TabOrder ??= new(); TabsOff ??= new(); GameApps ??= new(); GameIgnore ??= new(); WallpaperPath ??= ""; PhoneToken ??= ""; YmToken ??= ""; GeminiKey ??= ""; GroqKey ??= ""; KeyJarvis ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); Character ??= ""; Resorts ??= new(); ResortIndex = Resorts.Count == 0 ? 0 : Math.Clamp(ResortIndex, 0, Resorts.Count - 1); Birthday ??= ""; KeyChat ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x41); JarvisWake = Math.Clamp(JarvisWake, 0, 1); JarvisVoice ??= "dmitri"; ScenarioTest ??= ""; Scenarios ??= new(); JarvisFollow = Math.Clamp(JarvisFollow, 0, 20); AiProvider = Math.Clamp(AiProvider, 0, 1); WallpaperFit = Math.Clamp(WallpaperFit, 0, 2); WallpaperVolume = Math.Clamp(WallpaperVolume, 0, 100); StreamMode = Math.Clamp(StreamMode, 0, 2); PhonePort = Math.Clamp(PhonePort, 1024, 65000); SnapKey = Math.Clamp(SnapKey, 0, 3); SnapLayout = Math.Clamp(SnapLayout, 0, 5); ExcludedApps ??= new(); WidgetList ??= new(); LauncherPins ??= new(); LauncherUsage ??= new(); IslandScalePct = Math.Clamp(IslandScalePct, 80, 130); ProgressStyle = Math.Clamp(ProgressStyle, 0, 9); ProgressColor = Math.Clamp(ProgressColor, 0, 2); ProgressThickness = Math.Clamp(ProgressThickness, 2, 6);
+        TabOrder ??= new(); TabsOff ??= new(); GameApps ??= new(); GameIgnore ??= new(); WallpaperPath ??= ""; PhoneToken ??= ""; YmToken ??= ""; GeminiKey ??= ""; GroqKey ??= ""; KeyJarvis ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); Character ??= ""; KeyDictate ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x44); if (IdleInfo < 0) IdleInfo = IdleClock ? 1 : 2; IdleInfo = Math.Clamp(IdleInfo, 0, 3); HolidayDecor = Math.Clamp(HolidayDecor, 0, 2); Resorts ??= new(); ResortIndex = Resorts.Count == 0 ? 0 : Math.Clamp(ResortIndex, 0, Resorts.Count - 1); Birthday ??= ""; KeyChat ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x41); JarvisWake = Math.Clamp(JarvisWake, 0, 1); JarvisVoice ??= "dmitri"; ScenarioTest ??= ""; Scenarios ??= new(); JarvisFollow = Math.Clamp(JarvisFollow, 0, 20); AiProvider = Math.Clamp(AiProvider, 0, 1); WallpaperFit = Math.Clamp(WallpaperFit, 0, 2); WallpaperVolume = Math.Clamp(WallpaperVolume, 0, 100); StreamMode = Math.Clamp(StreamMode, 0, 2); PhonePort = Math.Clamp(PhonePort, 1024, 65000); SnapKey = Math.Clamp(SnapKey, 0, 3); SnapLayout = Math.Clamp(SnapLayout, 0, 5); ExcludedApps ??= new(); WidgetList ??= new(); LauncherPins ??= new(); LauncherUsage ??= new(); IslandScalePct = Math.Clamp(IslandScalePct, 80, 130); ProgressStyle = Math.Clamp(ProgressStyle, 0, 9); ProgressColor = Math.Clamp(ProgressColor, 0, 2); ProgressThickness = Math.Clamp(ProgressThickness, 2, 6);
         if (WidgetSlot > 0) { int i = WidgetList.IndexOf("calendar"); string w = WidgetSlot == 1 ? "net" : WidgetSlot == 2 ? "countdown" : "quote"; if (i >= 0) WidgetList[i] = w; else WidgetList.Add(w); WidgetSlot = 0; } WidgetSlot = Math.Clamp(WidgetSlot, 0, 3); CountdownTitle ??= ""; Pinned ??= new(); Todos ??= new(); Clocks ??= new(); DockPinned ??= new();
         TabOrder = TabOrder.Where(t => AllTabs.Contains(t)).Distinct().ToList();
         foreach (var t in AllTabs) if (!TabOrder.Contains(t)) TabOrder.Add(t);

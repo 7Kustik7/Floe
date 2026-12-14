@@ -87,6 +87,7 @@ public static class PlayerLikes
     /// <summary>Поставить «нравится» (или «не нравится») текущему треку. Вызывать не из потока интерфейса.</summary>
     public static string Rate(bool like)
     {
+        if (like) AppHost.Dq?.TryEnqueue(() => AppHost.Island?.Mood(MyNotch.Render.Characters.Happy, 3));   // персонаж радуется лайку
         var p = Current;
         switch (p)
         {

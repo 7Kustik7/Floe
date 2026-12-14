@@ -20,6 +20,7 @@ public sealed partial class MainWindow
     {
         ["music"] = ("Сейчас играет", "Обложка, волнистая полоска, тексты песен, колонки"),
         ["widgets"] = ("Виджеты", "Погода и Амирсой, часы мира, таймер, календарь, дела"),
+        ["weather"] = ("Погода", "Сейчас, по часам и на неделю, ветер, давление, солнце, осадки, УФ"),
         ["launcher"] = ("Быстрый запуск", "Программы, команды, калькулятор, поиск"),
         ["chat"] = ("ИИ-чат", "Вопросы и файлы: картинки, PDF, Word, Excel, PowerPoint"),
         ["clipboard"] = ("Буфер обмена", "История, ссылки, картинки, закреплённые"),
@@ -265,7 +266,11 @@ public sealed partial class MainWindow
         RowSeg("speed", "Скорость анимации", "Пружина: упругая, но собранная", new[] { "Плавная", "Стандарт", "Быстрая" }, S.Speed, i => S.Speed = i, 330);
         RowToggle("grow", "Чуть увеличиваться при наведении", "Короткое состояние «наведение» перед раскрытием", S.HoverGrow, v => S.HoverGrow = v);
         RowToggle("dragopen", "Раскрываться при перетаскивании файлов", "Островок приоткрывается и подсвечивает полку файлов", S.DragOpens, v => S.DragOpens = v);
-        RowToggle("idleclock", "Часы в покое", "Когда ничего не играет, в свёрнутом островке видно текущее время", S.IdleClock, v => S.IdleClock = v);
+        RowSeg("idleinfo", "Пилюля в покое", "Что видно, когда ничего не играет", new[] { "Ничего", "Часы", "Часы и погода", "Нагрузка ПК" }, S.IdleInfo, i => { S.IdleInfo = i; S.IdleClock = i == 1; }, Math.Min(CW * 0.6f, 440));
+        RowToggle("pdots", "Точки камеры и микрофона", "Зелёная — камеру занимает другая программа, оранжевая — микрофон", S.PrivacyDots, v => S.PrivacyDots = v);
+        RowToggle("dlpill", "Загрузки на пилюле", "Пока браузер качает файл в «Загрузки» — имя, размер и скорость", S.DownloadsPill, v => S.DownloadsPill = v);
+        RowToggle("wave", "Жидкая волна под музыку", "Под пилюлей качается волна в цвет обложки", S.WaveEdge, v => S.WaveEdge = v);
+        RowSeg("holiday", "Гирлянда и снег", "Новогоднее украшение пилюли", new[] { "В праздники", "Всегда", "Нет" }, S.HolidayDecor, i => S.HolidayDecor = i, 330);
         RowToggle("tabwheel", "Листать вкладки колёсиком", "Прокрутка над значками вкладок переключает их", S.TabWheel, v => S.TabWheel = v);
         RowToggle("follow", "Следовать за курсором между мониторами", "Островок переезжает на тот монитор, где сейчас мышь", S.Monitor == -2, v => S.Monitor = v ? -2 : -1);
         Group("Скриншоты");
@@ -503,6 +508,7 @@ public sealed partial class MainWindow
         Note("Строка поиска на островке: программы (и из Microsoft Store), команды Floe, калькулятор (например 15*4) и поиск в интернете. Опечатки раскладки тоже понимает: «сркщьу» найдёт Chrome.");
         RowKey("klaunch", "Открыть быстрый запуск", S.KeyLauncher, k => S.KeyLauncher = k);
         RowKey("kchat", "Открыть ИИ-чат", S.KeyChat, k => S.KeyChat = k);
+        RowKey("kdict", "Диктовка: голос в текст", S.KeyDictate, k => S.KeyDictate = k);
         RowToggle("quick", "Ctrl+Alt+1…6 — закреплённые программы", "Первые шесть закреплённых запускаются сочетаниями без открытия островка", S.LauncherQuickKeys, v => S.LauncherQuickKeys = v);
         RowToggle("lweb", "Строка «Найти в интернете»", "Последним результатом — поиск запроса в Google", S.LauncherWeb, v => S.LauncherWeb = v);
         Row("Список программ", "Обновляется сам раз в 10 минут; после установки новой программы можно обновить сразу", 180, 34, r => Button(pc, "rebuild", r, "Обновить сейчас", () => Bridge.Send(Bridge.RebuildApps)));
