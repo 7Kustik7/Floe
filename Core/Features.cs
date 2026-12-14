@@ -277,7 +277,7 @@ public sealed class PhoneServer
                     if (cmd == "like" || cmd == "dislike")
                     {
                         // UI Automation — в фоновом потоке, чтобы островок не подвисал
-                        res = await Task.Run(() => YandexMusic.Rate(cmd == "like"));
+                        res = await Task.Run(() => PlayerLikes.Rate(cmd == "like"));
                         string shown = L.T(res);
                         await OnUi(() => { AppHost.Island.ShowPeek(cmd == "like" ? "\uEB52" : "\uE8D8", L.T("Яндекс Музыка"), shown, cmd == "like" ? new SKColor(255, 80, 100) : Themes.Accent, -1, null, 2200); return 0; });
                         res = shown;
@@ -359,7 +359,7 @@ public sealed class PhoneServer
         sb.Append($"\"vol\":{(int)Math.Round((a?.Volume ?? 0) * 100)},\"muted\":{((a?.Muted ?? false) ? "true" : "false")},\"mic\":{(AppHost.MicMuted ? "true" : "false")},");
         sb.Append($"\"call\":{(c.Active ? "true" : "false")},\"callApp\":{J(c.App)},\"callSec\":{(c.Active ? (int)(DateTime.Now - c.Since).TotalSeconds : 0)},");
         sb.Append($"\"pc\":{J(Environment.MachineName)},\"power\":{(Store.S.PhoneAllowPower ? "true" : "false")},");
-        sb.Append($"\"shuffle\":{(m.Shuffle ? "true" : "false")},\"repeat\":{(int)m.Repeat},\"ym\":{(m.SourceId.Contains("yandex", StringComparison.OrdinalIgnoreCase) || YandexMusic.Available ? "true" : "false")},");
+        sb.Append($"\"shuffle\":{(m.Shuffle ? "true" : "false")},\"repeat\":{(int)m.Repeat},\"ym\":{(PlayerLikes.Current != PlayerLikes.Player.None ? "true" : "false")},");
         var st = AppHost.Stats; var bat = QuickSettings.Battery();
         sb.Append($"\"cpu\":{st?.Cpu ?? 0},\"ram\":{st?.Ram ?? 0},\"bat\":{(bat.present ? bat.percent : -1)},\"chg\":{(bat.charging ? "true" : "false")},");
         sb.Append("\"outs\":[");

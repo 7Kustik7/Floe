@@ -13,6 +13,7 @@ Floe connects to other services only for features you use, and each of them can 
 | Jarvis (voice assistant), smart mode | Google Gemini or Groq — only with **your own** API key | the recorded phrase or its text, and a short context (time, what's playing, window title) | do not add a key, or turn Jarvis off |
 | Jarvis, first start | alphacephei.com, GitHub, Hugging Face | nothing — one-time download of the offline speech model and voice | turn Jarvis off |
 | Yandex Music likes | Yandex Music API — only if you sign in | the like/dislike for the current track | Floe Studio → «Вырез и островок» → Яндекс Музыка → «Выйти» |
+| Updates | GitHub (api.github.com) | nothing personal — asks for the latest release at start and every 6 hours | Floe Studio → «Общие» → «Обновляться автоматически» |
 | Phone remote | your local Wi-Fi only, protected by a secret code | music, volume, screen picture to your phone | off by default; Floe Studio → «Телефон» |
 
 Floe is open source: everything above can be checked in this repository.
@@ -30,4 +31,5 @@ Floe обращается к другим сервисам только ради
 - **Джарвис, умный режим** — Google Gemini или Groq, только с вашим собственным ключом: записанная фраза или её текст и короткий контекст (время, что играет, заголовок окна). Без ключа — ничего.
 - **Джарвис, первый запуск** — один раз скачивает модель речи и голос (alphacephei.com, GitHub, Hugging Face); ничего не отправляется.
 - **Лайки Яндекс Музыки** — только если вы вошли: лайк/дизлайк текущего трека.
+- **Обновления** — GitHub: при запуске и раз в 6 часов спрашивает номер последней версии; ничего личного не отправляется. Выключается в Floe Studio → «Общие».
 - **Пульт с телефона** — только в вашей домашней сети и по секретному коду; по умолчанию выключен.

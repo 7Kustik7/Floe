@@ -59,7 +59,7 @@ public static class YandexMusic
     static bool loggedNames;
 
     /// <summary>Окно Яндекс Музыки: приложение или вкладка браузера.</summary>
-    static IntPtr FindWindow()
+    public static IntPtr FindWindow()
     {
         foreach (var name in AppProcs)
         {
@@ -208,6 +208,13 @@ public static class YandexMusic
     {
         IntPtr hwnd = FindWindow();
         if (hwnd == IntPtr.Zero) return "Окно Яндекс Музыки не найдено — откройте приложение или вкладку";
+        return ClickRate(hwnd, like, IsLike, IsDislike, "яндекс музыка", like ? "Нравится ♥" : "Не нравится — дальше", null)
+            ?? (like ? "Кнопка «Нравится» не найдена" : "Кнопка «Не нравится» не найдена (она есть только в Моей волне)");
+    }
+
+    /// <summary>Найти в окне плеера кнопку «нравится»/«не нравится» и нажать её (общая для всех плееров).</summary>
+    public static string ClickRate(IntPtr hwnd, bool like, Func<string, bool> isLike, Func<string, bool> isDislike, string who, string okText, string notFound)
+    {
         try
         {
             var uia = (IUIAutomation)new CUIAutomation();
@@ -225,32 +232,32 @@ public static class YandexMusic
                     var el = all.GetElement(i);
                     string name = (el.GetCurrentPropertyValue(UIA_NamePropertyId) as string ?? "").Trim().ToLowerInvariant();
                     if (name.Length == 0) continue;
-                    if (name.Contains("рав") || name.Contains("like") || name.Contains("коллекц")) seen.Add(name);
-                    if (like ? !IsLike(name) : !IsDislike(name)) continue;
+                    if (name.Contains("рав") || name.Contains("like") || name.Contains("коллекц") || name.Contains("любим") || name.Contains("library")) seen.Add(name);
+                    if (like ? !isLike(name) : !isDislike(name)) continue;
                     if (el.GetCurrentPropertyValue(UIA_IsOffscreenPropertyId) is bool off && off) continue;
                     // в плеере кнопка ниже всех (панель плеера внизу окна)
                     var rect = el.GetCurrentPropertyValue(UIA_BoundingRectanglePropertyId) as double[];
                     double y = rect != null && rect.Length >= 4 ? rect[1] : 0;
                     if (y > bestY) { bestY = y; best = el; bestR = rect; }
                 }
-                if (!loggedNames && seen.Count > 0) { loggedNames = true; Log.Write("яндекс музыка: кнопки — " + string.Join(" | ", seen.Distinct().Take(20))); }
+                if (!loggedNames && seen.Count > 0) { loggedNames = true; Log.Write(who + ": кнопки — " + string.Join(" | ", seen.Distinct().Take(20))); }
                 if (best != null)
                 {
                     // Сайт Яндекс Музыки не реагирует на «нажатие» через специальные возможности —
                     // поэтому, если кнопка видна на экране, щёлкаем по ней настоящей мышью и сразу возвращаем курсор и окно.
                     if (bestR != null && bestR.Length >= 4 && bestR[2] > 2 && bestR[3] > 2 && RealClick(hwnd, bestR))
-                        return like ? "Нравится ♥" : "Не нравится — дальше";
+                        return okText;
                     var inv = best.GetCurrentPattern(UIA_InvokePatternId) as IUIAutomationInvokePattern;
                     if (inv == null) return "Кнопка найдена, но не нажимается";
                     inv.Invoke();
-                    return like ? "Нравится ♥ (если не сработало — откройте окно с музыкой)" : "Не нравится (если не сработало — откройте окно с музыкой)";
+                    return okText + " (если не сработало — откройте окно с музыкой)";
                 }
                 Thread.Sleep(350);
             }
-            Log.Write($"яндекс музыка: кнопка «{(like ? "Нравится" : "Не нравится")}» не найдена");
-            return like ? "Кнопка «Нравится» не найдена" : "Кнопка «Не нравится» не найдена (она есть только в Моей волне)";
+            Log.Write($"{who}: кнопка «{(like ? "Нравится" : "Не нравится")}» не найдена");
+            return null;   // null — не нашли: можно попробовать другой способ
         }
-        catch (Exception ex) { Log.Write("яндекс музыка: " + ex.Message); return "Не получилось: " + ex.Message; }
+        catch (Exception ex) { Log.Write(who + ": " + ex.Message); return "Не получилось: " + ex.Message; }
     }
 }
 

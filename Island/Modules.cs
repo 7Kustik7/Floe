@@ -77,13 +77,14 @@ public sealed class MusicModule : ModuleBase
     {
         if (rating) return;
         rating = true;
-        Task.Run(() => YandexMusic.Rate(like)).ContinueWith(tk => AppHost.Dq.TryEnqueue(() =>
+        string who = PlayerLikes.Name(PlayerLikes.Current);
+        Task.Run(() => PlayerLikes.Rate(like)).ContinueWith(tk => AppHost.Dq.TryEnqueue(() =>
         {
             rating = false;
             string res = tk.IsCompletedSuccessfully ? tk.Result : "Не получилось";
-            bool ok = res.StartsWith("Нравится ♥") && !res.Contains("если");
+            bool ok = res.Contains("♥") && !res.Contains("если");
             if (ok && like) likedKey = key;
-            Host.ShowPeek(like ? "\uEB52" : "\uE8E0", L.T("Яндекс Музыка"), L.T(res), like ? new SKColor(255, 80, 100) : Themes.Accent, -1, null, 2000);
+            Host.ShowPeek(like ? "\uEB52" : "\uE8E0", who, L.T(res), like ? new SKColor(255, 80, 100) : Themes.Accent, -1, null, 2000);
             Host.Kick();
         }));
     }
@@ -252,15 +253,19 @@ public sealed class MusicModule : ModuleBase
         rx += 34;
         ui.IconButton(c, "out", R(rx, ry + 1, 28, 28), "", 13, devices ? Themes.Accent : t.Text, devices ? t.CardHover : t.Card, () => { devices = !devices; A.Refresh(true); });
         // лайк и дизлайк — для Яндекс Музыки (приложение или вкладка браузера)
-        if (YandexMusic.Available && rx + 34 + 62 < x + w - 54)
+        var player = PlayerLikes.Current;
+        if (player != PlayerLikes.Player.None && rx + 34 + 62 < x + w - 54)
         {
             rx += 34;
             string key = M.Artist + "|" + M.Title;
             bool liked = likedKey == key;
             var heart = new SKColor(255, 80, 100);
             ui.IconButton(c, "ymlike", R(rx, ry + 1, 28, 28), liked ? "\uEB52" : "\uEB51", 13, liked ? heart : t.Text, liked ? heart.WithAlpha(50) : t.Card, () => Rate(true, key));
-            rx += 34;
-            ui.IconButton(c, "ymdis", R(rx, ry + 1, 28, 28), "\uE8E0", 13, t.Text, t.Card, () => Rate(false, key));
+            if (PlayerLikes.HasDislike(player))
+            {
+                rx += 34;
+                ui.IconButton(c, "ymdis", R(rx, ry + 1, 28, 28), "\uE8E0", 13, t.Text, t.Card, () => Rate(false, key));
+            }
         }
         var left = dur - pos; if (left < TimeSpan.Zero) left = TimeSpan.Zero;
         Gfx.Text(c, "-" + Fmt(left), R(x + w - 48, ry, 48, 30), 12, t.Dim, false, Align.Right);
@@ -562,8 +567,9 @@ public sealed class WidgetsModule : ModuleBase
             {
                 Gfx.Emoji(c, S2.Emoji, R(r.Left + 10, r.Top + 10, 40, 40), 26);
                 Gfx.Text(c, S2.Ok ? $"{Math.Round(S2.TopTemp):0}°" : "—°", R(r.Left + 56, r.Top + 10, r.Width - 90, 30), 24, t.Text, true);
-                Gfx.Text(c, "Амирсой · верх 2290 м", R(r.Left + 56, r.Top + 38, r.Width - 64, 14), 10, t.Dim);
-                Gfx.Text(c, S2.Ok ? $"Низ 1630 м: {Math.Round(S2.BaseTemp):0}°" : S2.Text, R(r.Left + 12, r.Top + 58, r.Width - 24, 16), 11, t.Text);
+                var rs = S2.Current;
+                Gfx.Text(c, rs == null ? "Курорт не выбран" : $"{rs.Name} · {L.T("верх")} {rs.Top} м", R(r.Left + 56, r.Top + 38, r.Width - 64, 14), 10, t.Dim);
+                Gfx.Text(c, S2.Ok && rs != null ? $"{L.T("Низ")} {rs.Base} м: {Math.Round(S2.BaseTemp):0}°" : S2.Text, R(r.Left + 12, r.Top + 58, r.Width - 24, 16), 11, t.Text);
                 Gfx.Text(c, S2.Ok ? $"Снег {Math.Round(S2.SnowDepthCm):0} см · за сутки +{S2.NewSnowCm:0.#} см" : "", R(r.Left + 12, r.Top + 75, r.Width - 24, 16), 11, new SKColor(120, 200, 255));
                 Gfx.Text(c, S2.Ok ? $"Ветер {Math.Round(S2.WindKmh):0} км/ч · ощущ. {Math.Round(S2.TopFeels):0}°" : "", R(r.Left + 12, r.Top + 92, r.Width - 24, 16), 11, t.Dim);
             }
@@ -576,6 +582,14 @@ public sealed class WidgetsModule : ModuleBase
                 Gfx.Text(c, W.City, R(r.Left + 12, r.Top + 104, r.Width - 24, 16), 11, t.Dim);
             }
         }, () => { if (ski) _ = S2.RefreshAsync(true); else _ = W.RefreshAsync(true); });
+        // несколько курортов — стрелка листает их
+        if (ski && Store.S.Resorts.Count > 1)
+            ui.Button(c, "skinext", R(weather.Right - 64, weather.Top + 8, 26, 26), 13, t.CardHover, t.Text.WithAlpha(40),
+                r => Gfx.Icon(c, "\uE76C", r, 10, t.Text), () =>
+            {
+                Store.S.ResortIndex = (Store.S.ResortIndex + 1) % Store.S.Resorts.Count; Store.SaveSoon();
+                _ = S2.RefreshAsync(true);
+            });
         if (Store.S.SkiWeather)
             ui.Button(c, "skisw", R(weather.Right - 34, weather.Top + 8, 26, 26), 13, t.CardHover, t.Text.WithAlpha(40),
                 r => Gfx.Emoji(c, ski ? "\U0001F3D9\uFE0F" : "\U0001F3D4\uFE0F", R(r.Left + 4, r.Top + 4, 18, 18), 13), () =>

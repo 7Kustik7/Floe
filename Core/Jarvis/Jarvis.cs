@@ -983,8 +983,8 @@ public sealed class Jarvis
                         case "toggle": m.PlayPause(); break;
                         case "next": m.Next(); break;
                         case "prev": m.Prev(); break;
-                        case "like": Task.Run(() => YandexMusic.Rate(true)); break;
-                        case "dislike": Task.Run(() => YandexMusic.Rate(false)); break;
+                        case "like": Task.Run(() => PlayerLikes.Rate(true)); break;
+                        case "dislike": Task.Run(() => PlayerLikes.Rate(false)); break;
                         case "shuffle": m.ToggleShuffle(); break;
                         case "repeat": m.CycleRepeat(); break;
                         case "seek":

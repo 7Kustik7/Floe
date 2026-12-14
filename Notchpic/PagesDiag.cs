@@ -232,7 +232,7 @@ public sealed partial class MainWindow
     void PageCharacters()
     {
         Header("Персонажи");
-        Note("Пиксельный персонаж живёт в свёрнутом островке: покачивается в покое, танцует под музыку (в такт, если включено «Под бит»), подпрыгивает, когда наводите мышь, и смотрит в сторону курсора.");
+        Note("Персонаж живёт в свёрнутом островке: моргает и покачивается в покое, танцует под музыку (в такт, если включено «Под бит»), подпрыгивает, когда наводите мышь, и смотрит в сторону курсора.");
         var cur = Characters.Get(S.Character);
         Row("Сейчас", cur == null ? "Без персонажа" : cur.Name, 150, 34, r => Button(pc, "chnone", r, "Убрать", () => { S.Character = ""; Changed(); }, false, ""));
         RowToggle("chmus", "Танцует под музыку", "Пока играет музыка — вместо эквалайзера", S.CharacterMusic, v => S.CharacterMusic = v);
@@ -273,5 +273,118 @@ public sealed partial class MainWindow
             }
         }
         if (any) Invalidate();   // персонажи в галерее двигаются
+    }
+}
+
+public sealed partial class MainWindow
+{
+    // ======================= Курорты =======================
+    // Координаты и высоты популярных курортов; высоты можно поправить вручную
+    static readonly Resort[] ResortPresets =
+    {
+        Resort.Amirsoy(),
+        new() { Name = "Чимган", Lat = 41.548, Lon = 70.005, Base = 1600, Top = 2200 },
+        new() { Name = "Шымбулак", Lat = 43.1286, Lon = 77.0806, Base = 2260, Top = 3450 },
+        new() { Name = "Гудаури", Lat = 42.4778, Lon = 44.4825, Base = 1990, Top = 3279 },
+        new() { Name = "Бакуриани", Lat = 41.7517, Lon = 43.5272, Base = 1700, Top = 2850 },
+        new() { Name = "Роза Хутор", Lat = 43.668, Lon = 40.297, Base = 1170, Top = 2320 },
+        new() { Name = "Шерегеш", Lat = 52.94, Lon = 87.97, Base = 570, Top = 1270 },
+        new() { Name = "Домбай", Lat = 43.29, Lon = 41.62, Base = 1600, Top = 3168 },
+        new() { Name = "Эльбрус (Азау)", Lat = 43.2647, Lon = 42.4703, Base = 2350, Top = 3847 },
+        new() { Name = "Буковель", Lat = 48.36, Lon = 24.40, Base = 900, Top = 1370 },
+        new() { Name = "Куршевель", Lat = 45.415, Lon = 6.634, Base = 1300, Top = 2738 },
+        new() { Name = "Церматт", Lat = 46.02, Lon = 7.75, Base = 1620, Top = 3883 },
+        new() { Name = "Нисеко", Lat = 42.86, Lon = 140.70, Base = 260, Top = 1200 },
+    };
+
+    readonly TextField resortSearch = new() { Placeholder = "Название курорта или посёлка" };
+    readonly Dictionary<string, TextField> resortNums = new();
+    string resortMsg = "";
+    bool resortBusy;
+
+    TextField NumField(string key, int value, Action<int> set)
+    {
+        if (!resortNums.TryGetValue(key, out var f))
+        {
+            f = new TextField { Placeholder = "м" };
+            f.Changed = () => { if (int.TryParse(f.Text.Trim(), out int v) && v is >= 0 and <= 6000) { set(v); Changed(true); } };
+            resortNums[key] = f;
+        }
+        if (!f.Focused && f.Text != value.ToString()) f.Text = value.ToString();
+        return f;
+    }
+
+    volatile Resort foundResort;
+
+    void ResortRows()
+    {
+        if (foundResort is { } fr)
+        {
+            foundResort = null;
+            S.Resorts.Add(fr); S.ResortIndex = S.Resorts.Count - 1;
+            resortSearch.Text = ""; resortSearch.Caret = 0;
+            Changed();
+        }
+        if (resortBusy) Invalidate();   // ждём ответ поиска
+        var list = S.Resorts;
+        for (int i = 0; i < list.Count; i++)
+        {
+            var rs = list[i];
+            int k = i;
+            bool cur = k == S.ResortIndex;
+            Row((cur ? "● " : "") + rs.Name, "Низ и верх трасс, м", 330, 34, r =>
+            {
+                Field(pc, "rb" + k, new SKRect(r.Left, r.Top, r.Left + 70, r.Bottom), NumField("b" + k + rs.Name, rs.Base, v => rs.Base = v));
+                Field(pc, "rt" + k, new SKRect(r.Left + 78, r.Top, r.Left + 148, r.Bottom), NumField("t" + k + rs.Name, rs.Top, v => rs.Top = v));
+                if (!cur) Button(pc, "rcur" + k, new SKRect(r.Left + 156, r.Top, r.Left + 280, r.Bottom), "Показывать", () => { S.ResortIndex = k; Changed(); });
+                Button(pc, "rdel" + k, new SKRect(r.Right - 40, r.Top, r.Right, r.Bottom), "", () =>
+                {
+                    if (k < S.Resorts.Count) S.Resorts.RemoveAt(k);
+                    S.ResortIndex = Math.Clamp(S.ResortIndex, 0, Math.Max(0, S.Resorts.Count - 1));
+                    resortNums.Clear(); Changed();
+                }, false, "");
+            });
+        }
+        var names = ResortPresets.Select(p => p.Name).ToArray();
+        Row("Добавить из списка", "Популярные курорты — координаты и высоты уже заполнены", 220, 34, r =>
+            Dropdown(pc, "rpreset", r, names, -1, i =>
+            {
+                var p = ResortPresets[i];
+                if (!S.Resorts.Any(x => x.Name == p.Name)) S.Resorts.Add(new Resort { Name = p.Name, Lat = p.Lat, Lon = p.Lon, Base = p.Base, Top = p.Top });
+                S.ResortIndex = S.Resorts.FindIndex(x => x.Name == p.Name);
+            }));
+        resortSearch.Submit = FindResort;
+        Row("Найти любой курорт", resortMsg.Length > 0 ? resortMsg : "Поиск по названию; высоты потом можно поправить", 330, 36, r =>
+        {
+            Field(pc, "rsearch", new SKRect(r.Left, r.Top, r.Right - 112, r.Bottom), resortSearch);
+            Button(pc, "rfind", new SKRect(r.Right - 104, r.Top, r.Right, r.Bottom), resortBusy ? "Ищу…" : "Найти", FindResort, true);
+        });
+    }
+
+    void FindResort()
+    {
+        string q = resortSearch.Text.Trim();
+        if (q.Length < 2 || resortBusy) return;
+        resortBusy = true; resortMsg = ""; Invalidate();
+        Task.Run(async () =>
+        {
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                string url = "https://geocoding-api.open-meteo.com/v1/search?count=1&language=ru&name=" + Uri.EscapeDataString(q);
+                using var d = System.Text.Json.JsonDocument.Parse(await http.GetStringAsync(url));
+                if (!d.RootElement.TryGetProperty("results", out var res) || res.GetArrayLength() == 0) { resortMsg = "Не нашлось — попробуйте название посёлка рядом"; return; }
+                var r0 = res[0];
+                double lat = r0.GetProperty("latitude").GetDouble(), lon = r0.GetProperty("longitude").GetDouble();
+                int elev = r0.TryGetProperty("elevation", out var el) && el.ValueKind == System.Text.Json.JsonValueKind.Number ? (int)el.GetDouble() : 1500;
+                string name = r0.TryGetProperty("name", out var nm) ? nm.GetString() : q;
+                string country = r0.TryGetProperty("country", out var cn) ? cn.GetString() : "";
+                // низ — высота найденного места, верх — примерно на 700 м выше: поправьте под свой курорт
+                foundResort = new Resort { Name = name, Lat = lat, Lon = lon, Base = elev, Top = elev + 700 };   // добавим в потоке окна
+                resortMsg = $"Добавлен «{name}»{(country.Length > 0 ? ", " + country : "")} — проверьте высоты низа и верха";
+            }
+            catch (Exception ex) { resortMsg = "Нет связи: " + ex.Message; }
+            finally { resortBusy = false; }
+        });
     }
 }

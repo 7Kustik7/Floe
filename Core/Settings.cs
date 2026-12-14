@@ -135,6 +135,17 @@ public class Scenario
     public string[] Steps() => (Commands ?? "").Split(new[] { ';', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
 
+/// <summary>Горнолыжный курорт: координаты и высоты низа и верха трасс.</summary>
+public class Resort
+{
+    public string Name { get; set; } = "";
+    public double Lat { get; set; }
+    public double Lon { get; set; }
+    public int Base { get; set; }      // низ трасс, м
+    public int Top { get; set; }       // верх трасс, м
+    public static Resort Amirsoy() => new() { Name = "Амирсой", Lat = 41.4867, Lon = 69.9423, Base = 1630, Top = 2290 };
+}
+
 public class AppSettings
 {
     // ----- Внешний вид -----
@@ -162,10 +173,11 @@ public class AppSettings
     public bool VolumePeek { get; set; } = true;          // показывать громкость, когда её меняют клавишами
     public bool ClipboardHistory { get; set; } = true;    // запоминать скопированное
     // островок
-    public string Character { get; set; } = "";            // пиксельный персонаж на островке ("" — нет)
+    public string Character { get; set; } = "";            // персонаж на островке ("" — нет)
     public bool CharacterHolidays { get; set; } = true;    // в праздники — праздничный персонаж
     public string Birthday { get; set; } = "";             // «14.12» — в этот день торт и шарики
-    public bool CharacterMusic { get; set; } = true;       // танцует вместо эквалайзера, пока играет музыка
+    public bool CharacterMusic { get; set; } = true;
+    public bool AutoUpdateGitHub { get; set; } = true;     // при запуске и раз в 6 часов ставить новую версию из релизов GitHub       // танцует вместо эквалайзера, пока играет музыка
     public bool IdleClock { get; set; } = false;          // часы в покое, когда ничего не играет
     public bool TabWheel { get; set; } = true;            // колёсико над вкладками листает их
     // звонки
@@ -271,6 +283,8 @@ public class AppSettings
     public HotKey KeyLock { get; set; } = new(Native.MOD_CONTROL | Native.MOD_ALT, 0x4C);   // L
     public bool SkiWeather { get; set; } = true;          // карточка «Амирсой» в виджетах
     public bool SkiView { get; set; } = false;            // сейчас показана погода курорта
+    public List<Resort> Resorts { get; set; } = new() { Resort.Amirsoy() };
+    public int ResortIndex { get; set; } = 0;              // какой курорт сейчас на карточке
     public int DockTrayInline { get; set; } = 3;          // сколько значков трея показывать прямо на панели
     public int FontScalePct { get; set; } = 100;          // размер шрифта, %
     public int ExpandedWidthPct { get; set; } = 100;      // ширина открытого островка, %
@@ -336,7 +350,7 @@ public class AppSettings
 
     public void Fix()
     {
-        TabOrder ??= new(); TabsOff ??= new(); GameApps ??= new(); GameIgnore ??= new(); WallpaperPath ??= ""; PhoneToken ??= ""; YmToken ??= ""; GeminiKey ??= ""; GroqKey ??= ""; KeyJarvis ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); Character ??= ""; Birthday ??= ""; KeyChat ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x41); JarvisWake = Math.Clamp(JarvisWake, 0, 1); JarvisVoice ??= "dmitri"; ScenarioTest ??= ""; Scenarios ??= new(); JarvisFollow = Math.Clamp(JarvisFollow, 0, 20); AiProvider = Math.Clamp(AiProvider, 0, 1); WallpaperFit = Math.Clamp(WallpaperFit, 0, 2); WallpaperVolume = Math.Clamp(WallpaperVolume, 0, 100); StreamMode = Math.Clamp(StreamMode, 0, 2); PhonePort = Math.Clamp(PhonePort, 1024, 65000); SnapKey = Math.Clamp(SnapKey, 0, 3); SnapLayout = Math.Clamp(SnapLayout, 0, 5); ExcludedApps ??= new(); WidgetList ??= new(); LauncherPins ??= new(); LauncherUsage ??= new(); IslandScalePct = Math.Clamp(IslandScalePct, 80, 130); ProgressStyle = Math.Clamp(ProgressStyle, 0, 9); ProgressColor = Math.Clamp(ProgressColor, 0, 2); ProgressThickness = Math.Clamp(ProgressThickness, 2, 6);
+        TabOrder ??= new(); TabsOff ??= new(); GameApps ??= new(); GameIgnore ??= new(); WallpaperPath ??= ""; PhoneToken ??= ""; YmToken ??= ""; GeminiKey ??= ""; GroqKey ??= ""; KeyJarvis ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); Character ??= ""; Resorts ??= new(); ResortIndex = Resorts.Count == 0 ? 0 : Math.Clamp(ResortIndex, 0, Resorts.Count - 1); Birthday ??= ""; KeyChat ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x41); JarvisWake = Math.Clamp(JarvisWake, 0, 1); JarvisVoice ??= "dmitri"; ScenarioTest ??= ""; Scenarios ??= new(); JarvisFollow = Math.Clamp(JarvisFollow, 0, 20); AiProvider = Math.Clamp(AiProvider, 0, 1); WallpaperFit = Math.Clamp(WallpaperFit, 0, 2); WallpaperVolume = Math.Clamp(WallpaperVolume, 0, 100); StreamMode = Math.Clamp(StreamMode, 0, 2); PhonePort = Math.Clamp(PhonePort, 1024, 65000); SnapKey = Math.Clamp(SnapKey, 0, 3); SnapLayout = Math.Clamp(SnapLayout, 0, 5); ExcludedApps ??= new(); WidgetList ??= new(); LauncherPins ??= new(); LauncherUsage ??= new(); IslandScalePct = Math.Clamp(IslandScalePct, 80, 130); ProgressStyle = Math.Clamp(ProgressStyle, 0, 9); ProgressColor = Math.Clamp(ProgressColor, 0, 2); ProgressThickness = Math.Clamp(ProgressThickness, 2, 6);
         if (WidgetSlot > 0) { int i = WidgetList.IndexOf("calendar"); string w = WidgetSlot == 1 ? "net" : WidgetSlot == 2 ? "countdown" : "quote"; if (i >= 0) WidgetList[i] = w; else WidgetList.Add(w); WidgetSlot = 0; } WidgetSlot = Math.Clamp(WidgetSlot, 0, 3); CountdownTitle ??= ""; Pinned ??= new(); Todos ??= new(); Clocks ??= new(); DockPinned ??= new();
         TabOrder = TabOrder.Where(t => AllTabs.Contains(t)).Distinct().ToList();
         foreach (var t in AllTabs) if (!TabOrder.Contains(t)) TabOrder.Add(t);

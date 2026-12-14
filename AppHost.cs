@@ -12,9 +12,10 @@ namespace MyNotch;
 /// <summary>Связывает всё вместе: сервисы, окна, горячие клавиши, трей, сон в играх, сторож.</summary>
 public static class AppHost
 {
-    public const string Version = "4.39";
+    public const string Version = "4.40";
     public static readonly string[] WhatsNew =
     {
+        "4.40: Floe обновляется сам; погода для любого курорта; лайки в Spotify, YouTube Music, VK и Apple Music; новые мягкие персонажи вместо пиксельных.",
         "4.39: ИИ-чат с файлами (Ctrl+Alt+A), напоминания понимают время из текста и голоса, 25 пиксельных персонажей на островке.",
         "4.38: календарь показывает название месяца (было «LLLL»), в Floe Studio версия больше не налезает на заголовок.",
         "4.37: открытая лицензия MIT, политика конфиденциальности, выключатель обложек из интернета; подготовка к подписи SignPath (Porcupine убран — он закрытый).",
@@ -248,7 +249,12 @@ public static class AppHost
         if (Store.S.Watchdog) { Watchdog.StartFor(Environment.ProcessId); watchdogStarted = true; }
         Store.Changed += OnSettingsChanged;
 
-        if (Store.S.LastVersion != Version)
+        if (Environment.GetCommandLineArgs().Contains("--updated"))
+        {
+            Store.S.LastVersion = Version; Store.SaveSoon();
+            Island.ShowPeek("", "Floe обновлён до " + Version, WhatsNew.Length > 0 ? WhatsNew[0] : "", new SKColor(48, 209, 88), -1, null, 6000);
+        }
+        else if (Store.S.LastVersion != Version)
         {
             Store.S.LastVersion = Version;
             Store.SaveSoon();
@@ -259,7 +265,8 @@ public static class AppHost
     static void Tick()
     {
         tickCount++;
-        if (tickCount % 3 == 0) Updater.Poll();   // сам решает, можно ли начинать сборку во сне
+        if (tickCount % 3 == 0) Updater.Poll();
+        if (tickCount % 10 == 0) GitHubUpdater.Poll(tickCount);   // тик — секунда: первая проверка через 20 с, потом раз в 6 часов   // сам решает, можно ли начинать сборку во сне
         if (Power.Sleeping) return;
         Island.Widgets?.Tick();
         Calls.Poll();
@@ -349,7 +356,8 @@ public static class AppHost
                 case 9: Store.ReloadIfExternal(); Jarvis?.Apply(); Jarvis?.Listen(); break;   // «Проверить Джарвиса» из Floe Studio
                 case 10: Diagnostics.WriteStatus(); break;                                   // страница «Диагностика» в Floe Studio
                 case 11: Store.ReloadIfExternal(); Jarvis?.Say(L.T("Голос работает. Я на связи."), false); break;   // «Проверить голос»
-                case 12: Store.ReloadIfExternal(); Scenarios.RunByName(Store.S.ScenarioTest); break;               // «Запустить» сценарий из Floe Studio
+                case 12: Store.ReloadIfExternal(); Scenarios.RunByName(Store.S.ScenarioTest); break;
+                case 13: _ = GitHubUpdater.CheckAsync(true); break;                                // «Проверить обновления» из Floe Studio               // «Запустить» сценарий из Floe Studio
                 case 8:                                             // проверка микрофона из Notchpic
                 {
                     string d = CallMonitor.Diagnose();

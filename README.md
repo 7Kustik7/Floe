@@ -38,19 +38,19 @@ Everything is configured in a separate app, **Floe Studio**, that doesn't run in
   </tr>
 </table>
 
-<p align="center"><img src="docs/characters.gif" width="760" alt="25 pixel characters"><br><sub>25 pixel characters that live in the collapsed island and dance to your music</sub></p>
+<p align="center"><img src="docs/characters.gif" width="760" alt="25 characters"><br><sub>25 characters that live in the collapsed island and dance to your music</sub></p>
 
 ## Features
 
 **Island**
-- Now playing for any player (Spotify, YouTube, Yandex Music, Apple Music…): cover, controls, seeking, synced lyrics, 10 progress-bar styles that move to the beat
+- Now playing for any player (Spotify, YouTube, Yandex Music, Apple Music…): cover, controls, seeking, synced lyrics, likes for Spotify, Yandex Music and YouTube Music, 10 progress-bar styles that move to the beat
 - Call timer for Telegram, Discord, WhatsApp, Zoom and browser calls
-- Widgets: weather (incl. the Amirsoy ski resort), world clock, focus timer, calendar, to-dos, network speed, countdown
+- Widgets: weather (incl. any ski resort — top and base of the slopes), world clock, focus timer, calendar, to-dos, network speed, countdown
 - Clipboard history with search and images, a shelf for dragging files
 - Quick launch (Alt+Space): apps, calculator, web search
 - AI chat (Ctrl+Alt+A) with your own free Gemini or Groq key — drop in images, PDF, Word, Excel or PowerPoint files
 - Notes and reminders that understand time: "call mom in 30 min", "tomorrow 9:00 meeting"
-- 25 animated pixel characters — riders, bikes, holidays — that dance to your music
+- 25 cute animated characters — riders, bikes, holidays — that dance to your music
 - Controls: volume, brightness, Wi-Fi, Bluetooth, microphone, audio output
 - Windows notifications on the island, "Do not disturb"
 
@@ -77,6 +77,7 @@ Everything is configured in a separate app, **Floe Studio**, that doesn't run in
 3. Run **Floe Setup** — it installs in a few seconds.
 
 Releases are not code-signed yet, so Windows SmartScreen may say "Windows protected your PC" — click **More info → Run anyway**.
+Floe updates itself: at start and every 6 hours it installs the newest release from GitHub (can be turned off in Floe Studio → General).
 Uninstall: Floe Studio → About → Uninstall (restores the Windows taskbar and wallpaper).
 
 ## Privacy
@@ -111,12 +112,12 @@ If you like Floe, a ⭐ helps other people find it.
 **Островок**
 - Сейчас играет: обложка, управление, перемотка (тянуть полоску или колёсиком), 10 стилей полоски (волна, комета, сердечки, неон, «Бит»…), полоска двигается под бит, синхронные тексты песен
 - Таймер звонков и голосовых: Telegram, Discord, WhatsApp, WeChat, Zoom и браузер
-- Виджеты: погода (и горнолыжный курорт Амирсой), часы мира, фокус-таймер, календарь, дела, скорость сети, обратный отсчёт
+- Виджеты: погода (и любой горнолыжный курорт — верх и низ трасс), часы мира, фокус-таймер, календарь, дела, скорость сети, обратный отсчёт
 - История буфера обмена с поиском и картинками, полка для перетаскивания файлов
 - Быстрый запуск: программы, команды, калькулятор, поиск в интернете
 - ИИ-чат (Ctrl+Alt+A) с вашим бесплатным ключом Gemini или Groq: можно перетащить картинки, PDF, Word, Excel, PowerPoint
 - Заметки и напоминания понимают время: «позвонить маме через 30 минут», «завтра в 9 встреча»; голосом — «Джарвис, напомни…»
-- 25 пиксельных персонажей: райдеры, мото, праздники — танцуют под музыку в свёрнутом островке
+- 25 персонажей: райдеры, мото, праздники — моргают и танцуют под музыку в свёрнутом островке
 - Управление: звук, яркость, Wi-Fi, Bluetooth, микрофон, устройства вывода
 - Система: очистка памяти и временных файлов
 - ИИ-агенты: Claude Code, Codex, Gemini CLI — видно, кто работает и кто закончил

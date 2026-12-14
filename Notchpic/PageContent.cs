@@ -44,7 +44,8 @@ public sealed partial class MainWindow
         Group("Запуск");
         RowToggle("autostart", "Запускать вместе с Windows", "Floe стартует при входе в систему. Floe Studio при этом не запускается — его открывают только когда нужно что-то поменять.", Store.Autostart, v => Store.Autostart = v);
         RowToggle("watchdog", "Сторож восстановления", "Если Floe закроется с ошибкой, сторож вернёт панель задач Windows и перезапустит программу (не чаще 3 раз за 10 минут).", S.Watchdog, v => S.Watchdog = v);
-        RowToggle("autoupd", "Автообновление из папки проекта", "Если положить новую версию в папку проекта, Floe сам соберёт её в фоне и перезапустится.", S.AutoUpdate, v => S.AutoUpdate = v);
+        RowToggle("autoupdgh", "Обновляться автоматически", "При запуске Floe и раз в 6 часов проверяет релизы на GitHub; новая версия ставится сама и Floe перезапускается. Настройки сохраняются", S.AutoUpdateGitHub, v => S.AutoUpdateGitHub = v);
+        Row("Проверить обновления", "Сейчас: Floe " + (Bridge.MyNotchVersion() is { Length: > 0 } vv ? vv : "—"), 170, 34, r => Button(pc, "chkupd", r, "Проверить", () => Bridge.Send(Bridge.CheckUpdate), false, "\uE895"));
         Row("Приветствие", "Короткая настройка в несколько шагов, как при первом запуске", 200, 34, r => Button(pc, "welcome", r, "Запустить снова", () => { welcome = true; wstep = 0; Invalidate(); }));
         Group("Экономия");
         RowToggle("sleep", "Засыпать в играх и полноэкранном видео", "Островок и панель исчезают, опросы останавливаются, приоритет — самый низкий. Развёрнутые окна, Alt+Tab и «Ножницы» сном не считаются.", S.SleepInFullscreen, v => S.SleepInFullscreen = v);
@@ -395,7 +396,8 @@ public sealed partial class MainWindow
             Field(pc, "city", new SKRect(r.Left, r.Top, r.Right - 112, r.Bottom), city);
             Button(pc, "citysave", new SKRect(r.Right - 104, r.Top, r.Right, r.Bottom), "Сохранить", SaveCity, true);
         });
-        RowToggle("ski", "Погода на курорте Амирсой", "Верх 2290 м и низ трасс 1630 м, снег, ветер. Данные Open-Meteo: у Gismeteo нет бесплатного открытого доступа.", S.SkiWeather, v => S.SkiWeather = v);
+        RowToggle("ski", "Погода на горнолыжном курорте", "Верх и низ трасс, снег, ветер — для любого курорта. Кнопка с горой в углу карточки погоды переключает город и курорт. Данные Open-Meteo", S.SkiWeather, v => S.SkiWeather = v);
+        if (S.SkiWeather) ResortRows();
         Group("Обратный отсчёт");
         Row("Событие", "Название и дата. Enter — сохранить", 400, 36, r =>
         {

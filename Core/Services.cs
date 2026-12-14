@@ -258,8 +258,9 @@ public sealed class CallMonitor
 public sealed class SkiWeather
 {
     static readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(10) };
-    const double Lat = 41.4867, Lon = 69.9423;
     public bool Ok { get; private set; }
+    public Resort Current => Store.S.Resorts.Count == 0 ? null : Store.S.Resorts[Math.Clamp(Store.S.ResortIndex, 0, Store.S.Resorts.Count - 1)];
+    string loadedKey = "";
     public double TopTemp, TopFeels, BaseTemp, WindKmh, SnowDepthCm, NewSnowCm;
     public string Emoji { get; private set; } = "🏔️";
     public string Text { get; private set; } = "Загрузка…";
@@ -268,11 +269,16 @@ public sealed class SkiWeather
 
     public async Task RefreshAsync(bool force = false)
     {
-        if (!force && Ok && (DateTime.Now - Updated).TotalMinutes < 25) return;
+        var rs = Current;
+        if (rs == null) { Ok = false; Text = "Добавьте курорт в Floe Studio"; Changed?.Invoke(); return; }
+        string key = FormattableString.Invariant($"{rs.Lat}|{rs.Lon}|{rs.Base}|{rs.Top}");
+        if (!force && Ok && key == loadedKey && (DateTime.Now - Updated).TotalMinutes < 25) return;
+        double Lat = rs.Lat, Lon = rs.Lon;
         try
         {
-            string top = FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={Lat}&longitude={Lon}&elevation=2290&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,snow_depth&daily=snowfall_sum&forecast_days=1&timezone=auto");
-            string bas = FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={Lat}&longitude={Lon}&elevation=1630&current=temperature_2m&timezone=auto");
+            // Open-Meteo пересчитывает погоду на нужную высоту — так получаются верх и низ трасс
+            string top = FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={Lat}&longitude={Lon}&elevation={rs.Top}&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,snow_depth&daily=snowfall_sum&forecast_days=1&timezone=auto");
+            string bas = FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={Lat}&longitude={Lon}&elevation={rs.Base}&current=temperature_2m&timezone=auto");
             var tTop = http.GetStringAsync(top);
             var tBase = http.GetStringAsync(bas);
             using (var d = JsonDocument.Parse(await tTop))
@@ -287,7 +293,7 @@ public sealed class SkiWeather
                 NewSnowCm = daily.TryGetProperty("snowfall_sum", out var sf) && sf.GetArrayLength() > 0 && sf[0].ValueKind == JsonValueKind.Number ? sf[0].GetDouble() : 0;
             }
             using (var d = JsonDocument.Parse(await tBase)) BaseTemp = d.RootElement.GetProperty("current").GetProperty("temperature_2m").GetDouble();
-            Ok = true; Updated = DateTime.Now;
+            Ok = true; Updated = DateTime.Now; loadedKey = key;
         }
         catch (Exception ex) { Ok = false; Text = "Нет связи"; Log.Write("ski: " + ex.Message); }
         Changed?.Invoke();
