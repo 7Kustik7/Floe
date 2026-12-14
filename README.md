@@ -1,13 +1,88 @@
-# Floe
+<p align="center"><img src="Assets/logo.png" width="96" alt="Floe logo"></p>
 
-**Floe** — бесплатная альтернатива NotchPixel для Windows 10 и 11: островок в стиле Dynamic Island наверху экрана и плавающая панель задач внизу.
-Вверху экрана живёт маленькая капсула: музыка, звонки, виджеты, буфер обмена, быстрый запуск.
-Внизу — аккуратная панель-остров вместо обычной панели задач Windows.
+<h1 align="center">Floe</h1>
+
+<p align="center">
+  <b>A free, open-source Dynamic Island and floating taskbar for Windows 10 &amp; 11</b><br>
+  music · calls · widgets · clipboard · quick launch · offline voice assistant
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/7Kustik7/Floe?label=download&color=6E5CFF" alt="Latest release"></a>
+  <a href="../../releases"><img src="https://img.shields.io/github/downloads/7Kustik7/Floe/total?color=C14FD6" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/7Kustik7/Floe?color=444" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 and 11">
+</p>
+
+<p align="center"><a href="#русский">Русский</a> · <a href="#install">Install</a> · <a href="PRIVACY.md">Privacy</a></p>
+
+---
+
+Floe puts a small capsule at the top of your screen that grows into an island when you need it — like Dynamic Island on iPhone — and can replace the Windows taskbar with a clean floating dock.
+Everything is configured in a separate app, **Floe Studio**, that doesn't run in the background.
+
+## Features
+
+**Island**
+- Now playing for any player (Spotify, YouTube, Yandex Music, Apple Music…): cover, controls, seeking, synced lyrics, 10 progress-bar styles that move to the beat
+- Call timer for Telegram, Discord, WhatsApp, Zoom and browser calls
+- Widgets: weather (incl. the Amirsoy ski resort), world clock, focus timer, calendar, to-dos, network speed, countdown
+- Clipboard history with search and images, a shelf for dragging files
+- Quick launch (Alt+Space): apps, calculator, web search
+- Controls: volume, brightness, Wi-Fi, Bluetooth, microphone, audio output
+- Windows notifications on the island, "Do not disturb"
+
+**Jarvis — voice assistant**
+- Say "Jarvis, …" or press Ctrl+Alt+J; keeps listening for a follow-up after answering
+- Instant offline commands: music, volume, brightness, timers, open files and folders, Chrome profiles, Steam accounts, "click …", "scroll down"
+- Short commands without the name while music plays: "stop", "next", "louder"
+- Modes: one phrase runs several actions ("game mode" → Steam, Discord, volume 40)
+- Questions and complex requests through your own free Gemini or Groq key
+- Speech recognition (Vosk) and a neural voice (Piper) run on your PC
+- Understands Russian and English
+
+**Taskbar and more**
+- Floating dock with magnification, live window previews and tray icons
+- Window snapping: hold Shift while dragging a window
+- Live video wallpapers, stream mode (hidden from OBS), game mode (Floe sleeps in fullscreen games)
+- Phone remote over Wi-Fi: music, volume, touchpad, screen view — via QR code
+- 11 themes, 6 fonts, notch or capsule; interface in English, Russian and Uzbek
+
+## Install
+
+1. Download **Floe.zip** from [Releases](../../releases/latest).
+2. Extract it (right-click → Extract All…).
+3. Run **Floe Setup** — it installs in a few seconds.
+
+Releases are not code-signed yet, so Windows SmartScreen may say "Windows protected your PC" — click **More info → Run anyway**.
+Uninstall: Floe Studio → About → Uninstall (restores the Windows taskbar and wallpaper).
+
+## Privacy
+
+No accounts, no telemetry, no ads. Online features (weather, lyrics, covers, Jarvis with your AI key) are optional — see [PRIVACY.md](PRIVACY.md).
+
+## Build
+
+```
+dotnet publish MyNotch.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -o App
+dotnet publish Notchpic\Notchpic.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -o App
+```
+
+C#, .NET 8, WinUI 3 (Windows App SDK), SkiaSharp. Every push to `main` is built by GitHub Actions and published as a release.
+Inspired by NotchPixel; Floe is written from scratch. [MIT](LICENSE) © 2026 tomscorp.
+
+If you like Floe, a ⭐ helps other people find it.
+
+---
+
+<a id="русский"></a>
+
+# Floe — по-русски
+
+**Floe** — бесплатный островок в стиле Dynamic Island и плавающая панель задач для Windows 10 и 11.
+Вверху экрана живёт маленькая капсула: музыка, звонки, виджеты, буфер обмена, быстрый запуск. Внизу — аккуратная панель-остров вместо обычной панели задач.
 И голосовой помощник **Джарвис**: открывает программы, папки, профили Chrome и аккаунты Steam, управляет музыкой и отвечает на вопросы.
-
 Настройки — в отдельном приложении **Floe Studio**: открыли, поменяли, закрыли. В фоне оно не работает.
-
-*Floe is a free NotchPixel-like Dynamic Island and floating taskbar for Windows 10/11 — music, call timer, widgets, clipboard, quick launch, window snapping, live wallpapers, stream mode and a phone remote. The interface is available in Russian, English and Uzbek (follows the Windows language by default).*
 
 ## Что умеет
 
@@ -46,8 +121,6 @@
 
 ## Установка
 
-> Windows-сборки Floe подписываются через SignPath Foundation: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Подробнее — [CODE_SIGNING.md](CODE_SIGNING.md).
-
 1. Скачайте **Floe.zip** из раздела [Releases](../../releases).
 2. Распакуйте архив (правой кнопкой → «Извлечь всё…»).
 3. Запустите **Floe Setup**.
@@ -55,13 +128,13 @@
 В релизе Floe уже собран: установщик просто копирует программу и создаёт ярлыки на рабочем столе и в меню «Пуск» (папка tomscorp) — за несколько секунд.
 Удаление: Floe Studio → «О программе» → «Удалить…» — убирает всё и возвращает панель задач и обои Windows.
 
-Пока подпись не готова, Windows может показать «Windows защитила ваш компьютер» — нажмите «Подробнее» → «Выполнить в любом случае».
+Сборки пока не подписаны, поэтому Windows может показать «Windows защитила ваш компьютер» — нажмите «Подробнее» → «Выполнить в любом случае».
 
 Подробная инструкция на русском — в **README.txt** внутри архива.
 
 ## Готовая сборка
 
-В репозитории есть GitHub Actions (`.github/workflows/build.yml`): вкладка **Actions → Build Floe → Run workflow** или тег `v*`.
+В репозитории есть GitHub Actions (`.github/workflows/build.yml`): собирает Floe при каждом обновлении ветки main и публикует релиз.
 Получится Floe.zip с папкой `Prebuilt` — «Floe Setup» тогда ставит программу за секунды, без .NET и сборки.
 
 ## Сборка из исходников
@@ -77,10 +150,6 @@ dotnet publish Notchpic\Notchpic.csproj -c Release -p:Platform=x64 -r win-x64 --
 
 Без аккаунтов, телеметрии и рекламы. Настройки и журнал хранятся только на компьютере, в `%LOCALAPPDATA%\Floe`.
 Онлайн-функции (погода, тексты песен, обложки, Джарвис с вашим ключом ИИ, лайки Яндекс Музыки) включаются и выключаются в Floe Studio — подробно в [PRIVACY.md](PRIVACY.md).
-
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org) — подробности, роли команды и правила: [CODE_SIGNING.md](CODE_SIGNING.md).
 
 ## Лицензия
 
