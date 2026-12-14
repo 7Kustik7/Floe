@@ -46,6 +46,9 @@ Everything is configured in a separate app, **Floe Studio**, that doesn't run in
 - Widgets: weather (incl. the Amirsoy ski resort), world clock, focus timer, calendar, to-dos, network speed, countdown
 - Clipboard history with search and images, a shelf for dragging files
 - Quick launch (Alt+Space): apps, calculator, web search
+- AI chat (Ctrl+Alt+A) with your own free Gemini or Groq key — drop in images, PDF, Word, Excel or PowerPoint files
+- Notes and reminders that understand time: "call mom in 30 min", "tomorrow 9:00 meeting"
+- 25 animated pixel characters — riders, bikes, holidays — that dance to your music
 - Controls: volume, brightness, Wi-Fi, Bluetooth, microphone, audio output
 - Windows notifications on the island, "Do not disturb"
 
@@ -109,6 +112,9 @@ If you like Floe, a ⭐ helps other people find it.
 - Виджеты: погода (и горнолыжный курорт Амирсой), часы мира, фокус-таймер, календарь, дела, скорость сети, обратный отсчёт
 - История буфера обмена с поиском и картинками, полка для перетаскивания файлов
 - Быстрый запуск: программы, команды, калькулятор, поиск в интернете
+- ИИ-чат (Ctrl+Alt+A) с вашим бесплатным ключом Gemini или Groq: можно перетащить картинки, PDF, Word, Excel, PowerPoint
+- Заметки и напоминания понимают время: «позвонить маме через 30 минут», «завтра в 9 встреча»; голосом — «Джарвис, напомни…»
+- 25 пиксельных персонажей: райдеры, мото, праздники — танцуют под музыку в свёрнутом островке
 - Управление: звук, яркость, Wi-Fi, Bluetooth, микрофон, устройства вывода
 - Система: очистка памяти и временных файлов
 - ИИ-агенты: Claude Code, Codex, Gemini CLI — видно, кто работает и кто закончил

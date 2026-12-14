@@ -70,7 +70,13 @@ public sealed class IslandWindow : LayeredWindow, IFrame
             Shelf?.SetDragOver(on);
             Kick();
         };
-        drop.Dropped = files => { Shelf?.Add(files); Kick(); };
+        drop.Dropped = files =>
+        {
+            // открыт ИИ-чат — файлы идут в чат, иначе на полку
+            if (State == IState.Expanded && current?.Id == "chat" && files.Any(AiChat.Supported)) (current as ChatModule)?.AddFiles(files);
+            else Shelf?.Add(files);
+            Kick();
+        };
         W32.RegisterDragDrop(Hwnd, drop);
         Place();
         sw.Snap(TargetSize().w); sh.Snap(TargetSize().h); sr.Snap(Radius(sh.X));
@@ -552,6 +558,8 @@ public sealed class IslandWindow : LayeredWindow, IFrame
             if (ct != lastCText) { lastCText = ct; ui.SetAnim("ctext", 0); dirty = true; }
         }
         bool eq = AppHost.Media.Playing && Store.S.EqAnimation && collA > 0.01f && Activity() == "music";
+        bool charAnim = collA > 0.01f && CharVisible(Activity()) != null;
+        eq |= charAnim;   // персонаж двигается — перерисовываем свёрнутый островок, как эквалайзер
         if (Store.S.IdleClock && collA > 0.01f && Activity() == "none")
         {
             string clk = DateTime.Now.ToString("HH:mm");
@@ -704,6 +712,23 @@ public sealed class IslandWindow : LayeredWindow, IFrame
             (int)Math.Round(r.Width * sc), (int)Math.Round(r.Height * sc), rad * sc, notch ? rad * sc : 0);
     }
 
+    /// <summary>Какой персонаж виден в свёрнутом островке (или null).</summary>
+    Characters.Info CharVisible(string act)
+    {
+        if (string.IsNullOrEmpty(Store.S.Character) || Power.Sleeping) return null;
+        if (act == "none" || (act == "music" && Store.S.CharacterMusic))
+            return Characters.Today(Store.S.Character, Store.S.CharacterHolidays, Store.S.Birthday);
+        return null;
+    }
+
+    void DrawCharacter(SKCanvas c, Characters.Info ch, SKRect box, double sec)
+    {
+        int mood = State == IState.Hover ? 2 : AppHost.Media.Playing && Activity() == "music" ? 1 : 0;
+        bool flip = false;
+        if (Native.GetCursorPos(out POINT cp)) flip = (cp.X - X) / Scale < box.MidX - 6;    // смотрит в сторону курсора
+        Characters.Draw(c, ch, box, sec, mood, flip, ProgressBar.Live ? ProgressBar.Kick : 0, Gfx.Alpha);
+    }
+
     void DrawCollapsed(SKCanvas c, SKRect s)
     {
         var tok = Themes.Current;
@@ -738,6 +763,11 @@ public sealed class IslandWindow : LayeredWindow, IFrame
         switch (act)
         {
             case "none":
+                if (CharVisible(act) is { } chIdle)
+                {
+                    float cs0 = h - 5;
+                    DrawCharacter(c, chIdle, new SKRect(s.Left + pad * 0.6f, s.MidY - cs0 / 2, s.Left + pad * 0.6f + cs0, s.MidY + cs0 / 2), sec);
+                }
                 if (Store.S.IdleClock && s.Width > 60)
                     Gfx.Text(c, DateTime.Now.ToString("HH:mm"), s, 12.5f, tok.Text, true, Align.Center);
                 break;
@@ -801,6 +831,13 @@ public sealed class IslandWindow : LayeredWindow, IFrame
                     tr.Offset(0, (1 - ta) * 4);
                     Gfx.Text(c, txt, tr, 12.5f, col, Store.S.CollapsedText == 2, Align.Center);
                     Gfx.Alpha = ba;
+                }
+                // персонаж танцует вместо эквалайзера
+                if (CharVisible(act) is { } chMus)
+                {
+                    float cs1 = h - 5;
+                    DrawCharacter(c, chMus, new SKRect(rightEdge - cs1 + 2, s.MidY - cs1 / 2, rightEdge + 2, s.MidY + cs1 / 2), sec);
+                    break;
                 }
                 // эквалайзер из 4 полосок в цвет обложки
                 for (int i = 0; i < 4; i++)

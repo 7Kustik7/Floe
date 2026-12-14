@@ -28,6 +28,8 @@ public sealed partial class MainWindow
         new("system", "", "Система"),
         new("keys", "", "Горячие клавиши"),
         new("access", "\uE776", "Доступность"),
+        new("characters", "", "Персонажи"),
+        new("diag", "", "Диагностика"),
         new("about", "", "О программе"),
     };
 
@@ -309,6 +311,7 @@ public sealed partial class MainWindow
             case "keys": PageKeys(); break;
             case "about": PageAbout(); break;
             case "diag": PageDiag(); break;
+            case "characters": PageCharacters(); break;
             case "access": PageAccess(); break;
             case "launch": PageLauncher(); break;
             case "snap": PageSnap(); break;

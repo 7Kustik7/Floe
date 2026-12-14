@@ -12,9 +12,10 @@ namespace MyNotch;
 /// <summary>Связывает всё вместе: сервисы, окна, горячие клавиши, трей, сон в играх, сторож.</summary>
 public static class AppHost
 {
-    public const string Version = "4.38";
+    public const string Version = "4.39";
     public static readonly string[] WhatsNew =
     {
+        "4.39: ИИ-чат с файлами (Ctrl+Alt+A), напоминания понимают время из текста и голоса, 25 пиксельных персонажей на островке.",
         "4.38: календарь показывает название месяца (было «LLLL»), в Floe Studio версия больше не налезает на заголовок.",
         "4.37: открытая лицензия MIT, политика конфиденциальности, выключатель обложек из интернета; подготовка к подписи SignPath (Porcupine убран — он закрытый).",
         "4.36: режимы Джарвиса («режим игры»), английский, «Не беспокоить», лёгкое слово через Porcupine, страница «Диагностика» и отчёт одной кнопкой, готовые сборки через GitHub.",
@@ -156,7 +157,7 @@ public static class AppHost
 
         Frames.Start(Dq);
         Island = new IslandWindow();
-        Island.SetModules(new IModule[] { new MusicModule(), new WidgetsModule(), new LauncherModule(), new ClipboardModule(), new ShelfModule(), new ControlsModule(), new AgentsModule(), new SystemModule(), new AlertsModule() });
+        Island.SetModules(new IModule[] { new MusicModule(), new WidgetsModule(), new LauncherModule(), new ChatModule(), new ClipboardModule(), new ShelfModule(), new ControlsModule(), new AgentsModule(), new SystemModule(), new AlertsModule() });
         Island.Handlers.Add(OnMessage);
         Native.AddClipboardFormatListener(Island.Hwnd);
         lastMonitor = Store.S.Monitor;
@@ -376,6 +377,7 @@ public static class AppHost
                 case 11: Island.ToggleLock(); break;
                 case 12: Island.Expand(true); Island.Select("launcher"); Island.Get<LauncherModule>("launcher")?.Focus(); break;
                 case 19: Jarvis?.Listen(); break;
+                case 20: Island.Expand(true); Island.Select("chat"); Island.Get<ChatModule>("chat")?.Focus(); break;
                 case >= 13 and <= 18:
                 {
                     int k = w.ToInt32() - 13;
@@ -403,10 +405,10 @@ public static class AppHost
     {
         UnregisterHotkeys();
         var s = Store.S;
-        keysSig = $"{s.KeyToggle}|{s.KeyClipboard}|{s.KeyMic}|{s.KeyHide}|{s.KeyShelf}|{s.KeyPlay}|{s.KeyNext}|{s.KeyPrev}|{s.KeyShot}|{s.KeyColor}|{s.KeyLock}|{s.KeyLauncher}|{s.LauncherQuickKeys}|{s.KeyJarvis}|{s.Jarvis}";
+        keysSig = $"{s.KeyToggle}|{s.KeyClipboard}|{s.KeyMic}|{s.KeyHide}|{s.KeyShelf}|{s.KeyPlay}|{s.KeyNext}|{s.KeyPrev}|{s.KeyShot}|{s.KeyColor}|{s.KeyLock}|{s.KeyLauncher}|{s.LauncherQuickKeys}|{s.KeyJarvis}|{s.Jarvis}|{s.KeyChat}";
         var failed = new List<string>();
         var list = new (int id, HotKey key)[] { (1, s.KeyToggle), (2, s.KeyClipboard), (3, s.KeyMic), (4, s.KeyHide), (5, s.KeyShelf),
-            (6, s.KeyPlay), (7, s.KeyNext), (8, s.KeyPrev), (9, s.KeyShot), (10, s.KeyColor), (11, s.KeyLock), (12, s.KeyLauncher), (19, s.Jarvis ? s.KeyJarvis : null) };
+            (6, s.KeyPlay), (7, s.KeyNext), (8, s.KeyPrev), (9, s.KeyShot), (10, s.KeyColor), (11, s.KeyLock), (12, s.KeyLauncher), (19, s.Jarvis ? s.KeyJarvis : null), (20, s.KeyChat) };
         foreach (var (id, k) in list)
         {
             if (k == null || k.Vk == 0) continue;
@@ -420,7 +422,7 @@ public static class AppHost
 
     public static void UnregisterHotkeys()
     {
-        for (int i = 1; i <= 19; i++) Native.UnregisterHotKey(Island.Hwnd, i);
+        for (int i = 1; i <= 20; i++) Native.UnregisterHotKey(Island.Hwnd, i);
     }
 
     [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);

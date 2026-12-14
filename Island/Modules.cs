@@ -400,7 +400,10 @@ public sealed class WidgetsModule : ModuleBase
         string s = todoField.Text.Trim();
         if (s.Length == 0) return;
         int m = DueMins[dueIdx];
-        Store.S.Todos.Insert(0, new TodoItem { Text = s, Due = m > 0 ? DateTime.Now.AddMinutes(m) : null });
+        DateTime? due = m > 0 ? DateTime.Now.AddMinutes(m) : null;
+        // «позвонить маме через 30 минут», «завтра в 9 встреча» — время понимаем прямо из текста
+        if (due == null) { var (txt, d) = ReminderParser.Parse(s); if (d != null && txt.Length > 0) { s = txt; due = d; } }
+        Store.S.Todos.Insert(0, new TodoItem { Text = s, Due = due });
         Store.SaveSoon();
         todoField.Text = ""; todoField.Caret = 0; dueIdx = 0;
     }
@@ -414,6 +417,7 @@ public sealed class WidgetsModule : ModuleBase
             if (r.Done || r.Fired || r.Due == null || r.Due > DateTime.Now) continue;
             r.Fired = true; any = true;
             AppHost.Notify("", r.Text, "Напоминание", new SKColor(255, 159, 10));
+            if (Store.S.Jarvis && Store.S.JarvisSpeak) AppHost.Jarvis?.Say("Напоминаю: " + r.Text, false);   // голосом, если Джарвис включён
         }
         if (any) Store.SaveSoon();
     }
@@ -685,7 +689,7 @@ public sealed class WidgetsModule : ModuleBase
             var tr = R(row.Left + 30, row.Top + (it.Due != null && !it.Done ? 2 : 0), row.Width - 58, it.Due != null && !it.Done ? 16 : row.Height);
             Gfx.Text(c, it.Text, tr, 12, it.Done ? t.Dim : t.Text);
             if (it.Done) Gfx.Line(c, tr.Left, tr.MidY, tr.Left + Math.Min(tr.Width, Gfx.Measure(it.Text, 12)), tr.MidY, t.Dim, 1);
-            if (it.Due != null && !it.Done) Gfx.Text(c, "в " + it.Due.Value.ToString("HH:mm"), R(row.Left + 30, row.Top + 16, 80, 12), 10, it.Fired ? new SKColor(255, 159, 10) : t.Dim);
+            if (it.Due != null && !it.Done) Gfx.Text(c, ReminderParser.When(it.Due.Value), R(row.Left + 30, row.Top + 16, 140, 12), 10, it.Fired ? new SKColor(255, 159, 10) : t.Dim);
             ui.Add(row, rid);
             if (hv > 0.05f) ui.IconButton(c, rid + "x", R(row.Right - 26, row.MidY - 11, 22, 22), "", 9, t.Dim, SKColors.Transparent, () => { Store.S.Todos.Remove(it); Store.SaveSoon(); });
         }

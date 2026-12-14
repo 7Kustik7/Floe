@@ -221,3 +221,57 @@ public sealed partial class MainWindow
         Invalidate();
     }
 }
+
+public sealed partial class MainWindow
+{
+    // ======================= Персонажи =======================
+    readonly System.Diagnostics.Stopwatch charClock = System.Diagnostics.Stopwatch.StartNew();
+    readonly TextField bdayField = new() { Placeholder = "дд.мм" };
+    static readonly SKColor CharAccent = new(110, 92, 255);
+
+    void PageCharacters()
+    {
+        Header("Персонажи");
+        Note("Пиксельный персонаж живёт в свёрнутом островке: покачивается в покое, танцует под музыку (в такт, если включено «Под бит»), подпрыгивает, когда наводите мышь, и смотрит в сторону курсора.");
+        var cur = Characters.Get(S.Character);
+        Row("Сейчас", cur == null ? "Без персонажа" : cur.Name, 150, 34, r => Button(pc, "chnone", r, "Убрать", () => { S.Character = ""; Changed(); }, false, ""));
+        RowToggle("chmus", "Танцует под музыку", "Пока играет музыка — вместо эквалайзера", S.CharacterMusic, v => S.CharacterMusic = v);
+        RowToggle("chhol", "Праздники", "С 20 декабря по 7 января — снеговик, Дед Мороз, ёлка; на Хэллоуин — тыква и призраки; в день рождения — торт", S.CharacterHolidays, v => S.CharacterHolidays = v);
+        if (!bdayField.Focused && bdayField.Text != S.Birthday) bdayField.Text = S.Birthday ?? "";
+        bdayField.Changed = () => { string v = bdayField.Text.Trim(); if (v.Length == 0 || System.Text.RegularExpressions.Regex.IsMatch(v, @"^\d{1,2}\.\d{1,2}$")) { S.Birthday = v; Changed(true); } };
+        Row("День рождения", "Например 14.12 — в этот день появятся торт, шарик или подарок", 120, 34, r => Field(pc, "chbd", r, bdayField));
+
+        bool any = false;
+        foreach (var (cat, catName) in Characters.Cats)
+        {
+            var list = Characters.All.Where(x => x.Cat == cat).ToList();
+            Group(catName);
+            const float cell = 112, ch = 118;
+            int cols = Math.Max(1, (int)((View.Width - 60) / cell));
+            for (int i = 0; i < list.Count; i += cols)
+            {
+                var row = list.Skip(i).Take(cols).ToList();
+                Block(ch, "персонаж " + string.Join(" ", row.Select(x => x.Name)), r =>
+                {
+                    any = true;
+                    for (int k = 0; k < row.Count; k++)
+                    {
+                        var it = row[k];
+                        var cr = new SKRect(r.Left + k * cell, r.Top + 4, r.Left + k * cell + cell - 10, r.Bottom - 6);
+                        bool sel = S.Character == it.Id;
+                        string id = "char:" + it.Id;
+                        float hv = ui.Hov(id);
+                        Gfx.Fill(pc, cr, 14, sel ? CharAccent.WithAlpha(60) : Card.WithAlpha((byte)(Card.Alpha * (0.6f + 0.4f * hv))));
+                        if (sel) Gfx.Stroke(pc, cr, 14, CharAccent, 1.5f);
+                        int mood = hv > 0.3f ? 2 : sel ? 1 : 0;
+                        Characters.Draw(pc, it, new SKRect(cr.MidX - 32, cr.Top + 8, cr.MidX + 32, cr.Top + 72), charClock.Elapsed.TotalSeconds + k * 0.7, mood, false);
+                        Gfx.Text(pc, it.Name, new SKRect(cr.Left + 4, cr.Bottom - 30, cr.Right - 4, cr.Bottom - 8), 11.5f, sel ? Txt : Dim, sel, Align.Center);
+                        var pick = it;
+                        ui.Add(cr, id, () => { S.Character = pick.Id; Changed(); });
+                    }
+                });
+            }
+        }
+        if (any) Invalidate();   // персонажи в галерее двигаются
+    }
+}

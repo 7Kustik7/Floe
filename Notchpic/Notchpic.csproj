@@ -14,8 +14,8 @@
     <ApplicationIcon>..\Assets\MyNotch.ico</ApplicationIcon>
     <RootNamespace>Notchpic</RootNamespace>
     <AssemblyName>FloeStudio</AssemblyName>
-    <Version>4.38.0</Version>
-    <FileVersion>4.38.0.0</FileVersion>
+    <Version>4.39.0</Version>
+    <FileVersion>4.39.0.0</FileVersion>
     <Company>tomscorp</Company>
     <Authors>tomscorp</Authors>
     <Product>Floe Studio</Product>
@@ -39,6 +39,7 @@
     <Compile Include="..\Render\ProgressBar.cs" Link="Shared\ProgressBar.cs" />
     <Compile Include="..\Core\I18n.cs" Link="Shared\I18n.cs" />
     <Compile Include="..\Render\SnapLayouts.cs" Link="Shared\SnapLayouts.cs" />
+    <Compile Include="..\Render\Characters.cs" Link="Shared\Characters.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="SkiaSharp" Version="2.88.9" />

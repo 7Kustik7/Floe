@@ -1,10 +1,71 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 #if !NOTCHPIC
 using Microsoft.UI.Dispatching;
 #endif
 using Microsoft.Win32;
 
 namespace MyNotch.Core;
+
+/// <summary>
+/// Ключи ИИ и токены в settings4.json хранятся зашифрованными средствами Windows (DPAPI):
+/// расшифровать их может только этот пользователь на этом компьютере. Старые открытые значения читаются и при следующем сохранении шифруются.
+/// </summary>
+public static class Secret
+{
+    const string Prefix = "dpapi:";
+    static readonly byte[] Entropy = System.Text.Encoding.UTF8.GetBytes("Floe by tomscorp");
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Blob { public int Size; public IntPtr Data; }
+
+    [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CryptProtectData(ref Blob dataIn, string description, ref Blob entropy, IntPtr reserved, IntPtr prompt, int flags, out Blob dataOut);
+    [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CryptUnprotectData(ref Blob dataIn, IntPtr description, ref Blob entropy, IntPtr reserved, IntPtr prompt, int flags, out Blob dataOut);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr mem);
+
+    static byte[] Run(byte[] input, bool protect)
+    {
+        var hIn = GCHandle.Alloc(input, GCHandleType.Pinned);
+        var hEnt = GCHandle.Alloc(Entropy, GCHandleType.Pinned);
+        try
+        {
+            var a = new Blob { Size = input.Length, Data = hIn.AddrOfPinnedObject() };
+            var e = new Blob { Size = Entropy.Length, Data = hEnt.AddrOfPinnedObject() };
+            Blob o;
+            bool ok = protect ? CryptProtectData(ref a, "Floe", ref e, IntPtr.Zero, IntPtr.Zero, 1, out o)
+                              : CryptUnprotectData(ref a, IntPtr.Zero, ref e, IntPtr.Zero, IntPtr.Zero, 1, out o);
+            if (!ok) return null;
+            var r = new byte[o.Size];
+            Marshal.Copy(o.Data, r, 0, o.Size);
+            LocalFree(o.Data);
+            return r;
+        }
+        catch { return null; }
+        finally { hIn.Free(); hEnt.Free(); }
+    }
+
+    public static string Protect(string plain)
+    {
+        if (string.IsNullOrEmpty(plain)) return "";
+        var r = Run(System.Text.Encoding.UTF8.GetBytes(plain), true);
+        return r == null ? plain : Prefix + Convert.ToBase64String(r);   // если шифрование недоступно — не теряем ключ
+    }
+
+    public static string Unprotect(string stored)
+    {
+        if (string.IsNullOrEmpty(stored)) return "";
+        if (!stored.StartsWith(Prefix)) return stored;                    // старый открытый ключ
+        try
+        {
+            var r = Run(Convert.FromBase64String(stored[Prefix.Length..]), false);
+            return r == null ? "" : System.Text.Encoding.UTF8.GetString(r); // файл с другого компьютера — ключ придётся ввести заново
+        }
+        catch { return ""; }
+    }
+}
 
 public class HotKey
 {
@@ -92,7 +153,7 @@ public class AppSettings
     public int Monitor { get; set; } = -1;                // -1 основной, -2 где курсор, 0..N
 
     // ----- Островок -----
-    public List<string> TabOrder { get; set; } = new() { "music", "widgets", "launcher", "clipboard", "shelf", "controls", "agents", "system", "alerts" };
+    public List<string> TabOrder { get; set; } = new() { "music", "widgets", "launcher", "chat", "clipboard", "shelf", "controls", "agents", "system", "alerts" };
     public bool KeepRamLow { get; set; } = false;
     // уведомления
     public bool ToastsOnIsland { get; set; } = true;      // показывать уведомления Windows на островке
@@ -101,6 +162,10 @@ public class AppSettings
     public bool VolumePeek { get; set; } = true;          // показывать громкость, когда её меняют клавишами
     public bool ClipboardHistory { get; set; } = true;    // запоминать скопированное
     // островок
+    public string Character { get; set; } = "";            // пиксельный персонаж на островке ("" — нет)
+    public bool CharacterHolidays { get; set; } = true;    // в праздники — праздничный персонаж
+    public string Birthday { get; set; } = "";             // «14.12» — в этот день торт и шарики
+    public bool CharacterMusic { get; set; } = true;       // танцует вместо эквалайзера, пока играет музыка
     public bool IdleClock { get; set; } = false;          // часы в покое, когда ничего не играет
     public bool TabWheel { get; set; } = true;            // колёсико над вкладками листает их
     // звонки
@@ -128,6 +193,7 @@ public class AppSettings
     public bool LauncherWeb { get; set; } = true;         // строка «Найти в интернете»
     public Dictionary<string, int> LauncherUsage { get; set; } = new();  // что чаще запускают — выше в результатах
     public HotKey KeyLauncher { get; set; } = new(Native.MOD_ALT, 0x20);                      // Alt+Пробел
+    public HotKey KeyChat { get; set; } = new(Native.MOD_CONTROL | Native.MOD_ALT, 0x41);     // Ctrl+Alt+A — ИИ-чат
     // привязка окон к зонам
     public bool EasySnap { get; set; } = true;
     public int SnapKey { get; set; } = 0;                 // 0 Shift, 1 Ctrl, 2 Alt
@@ -141,8 +207,10 @@ public class AppSettings
     public int JarvisWake { get; set; } = 0;              // 0 — слово «Джарвис», 1 — только клавиша
     public HotKey KeyJarvis { get; set; } = new(Native.MOD_CONTROL | Native.MOD_ALT, 0x4A);   // Ctrl+Alt+J
     public int AiProvider { get; set; } = 0;              // 0 — Gemini, 1 — Groq
-    public string GeminiKey { get; set; } = "";
-    public string GroqKey { get; set; } = "";
+    [JsonIgnore] public string GeminiKey { get; set; } = "";      // ключи хранятся зашифрованными (Windows DPAPI)
+    [JsonPropertyName("GeminiKey")] public string GeminiKeyStored { get => Secret.Protect(GeminiKey); set => GeminiKey = Secret.Unprotect(value); }
+    [JsonIgnore] public string GroqKey { get; set; } = "";
+    [JsonPropertyName("GroqKey")] public string GroqKeyStored { get => Secret.Protect(GroqKey); set => GroqKey = Secret.Unprotect(value); }
     public bool JarvisSpeak { get; set; } = true;
     public bool JarvisMale { get; set; } = true;
     public bool JarvisChime { get; set; } = true;
@@ -157,7 +225,8 @@ public class AppSettings
     public bool BeatSync { get; set; } = true;             // полоса трека двигается под музыку     // спрашивать профиль Chrome и аккаунт Steam, если их несколько
 
     // ---- Яндекс Музыка: токен для лайков без окна плеера ----
-    public string YmToken { get; set; } = "";
+    [JsonIgnore] public string YmToken { get; set; } = "";
+    [JsonPropertyName("YmToken")] public string YmTokenStored { get => Secret.Protect(YmToken); set => YmToken = Secret.Unprotect(value); }
 
     // ---- живые обои ----
     public bool WallpaperOn { get; set; } = false;
@@ -188,7 +257,8 @@ public class AppSettings
     // ---- телефон ----
     public bool PhoneOn { get; set; } = false;
     public int PhonePort { get; set; } = 8765;
-    public string PhoneToken { get; set; } = "";
+    [JsonIgnore] public string PhoneToken { get; set; } = "";
+    [JsonPropertyName("PhoneToken")] public string PhoneTokenStored { get => Secret.Protect(PhoneToken); set => PhoneToken = Secret.Unprotect(value); }
     public bool PhoneAllowPower { get; set; } = true;     // блокировка и выключение экрана с телефона
     // первый запуск
     public bool WelcomeDone { get; set; } = false;
@@ -262,11 +332,11 @@ public class AppSettings
 
     public string LastVersion { get; set; } = "";
 
-    public static readonly string[] AllTabs = { "music", "widgets", "launcher", "clipboard", "shelf", "controls", "agents", "system", "alerts" };
+    public static readonly string[] AllTabs = { "music", "widgets", "launcher", "chat", "clipboard", "shelf", "controls", "agents", "system", "alerts" };
 
     public void Fix()
     {
-        TabOrder ??= new(); TabsOff ??= new(); GameApps ??= new(); GameIgnore ??= new(); WallpaperPath ??= ""; PhoneToken ??= ""; YmToken ??= ""; GeminiKey ??= ""; GroqKey ??= ""; KeyJarvis ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); JarvisWake = Math.Clamp(JarvisWake, 0, 1); JarvisVoice ??= "dmitri"; ScenarioTest ??= ""; Scenarios ??= new(); JarvisFollow = Math.Clamp(JarvisFollow, 0, 20); AiProvider = Math.Clamp(AiProvider, 0, 1); WallpaperFit = Math.Clamp(WallpaperFit, 0, 2); WallpaperVolume = Math.Clamp(WallpaperVolume, 0, 100); StreamMode = Math.Clamp(StreamMode, 0, 2); PhonePort = Math.Clamp(PhonePort, 1024, 65000); SnapKey = Math.Clamp(SnapKey, 0, 3); SnapLayout = Math.Clamp(SnapLayout, 0, 5); ExcludedApps ??= new(); WidgetList ??= new(); LauncherPins ??= new(); LauncherUsage ??= new(); IslandScalePct = Math.Clamp(IslandScalePct, 80, 130); ProgressStyle = Math.Clamp(ProgressStyle, 0, 9); ProgressColor = Math.Clamp(ProgressColor, 0, 2); ProgressThickness = Math.Clamp(ProgressThickness, 2, 6);
+        TabOrder ??= new(); TabsOff ??= new(); GameApps ??= new(); GameIgnore ??= new(); WallpaperPath ??= ""; PhoneToken ??= ""; YmToken ??= ""; GeminiKey ??= ""; GroqKey ??= ""; KeyJarvis ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x4A); Character ??= ""; Birthday ??= ""; KeyChat ??= new HotKey(Native.MOD_CONTROL | Native.MOD_ALT, 0x41); JarvisWake = Math.Clamp(JarvisWake, 0, 1); JarvisVoice ??= "dmitri"; ScenarioTest ??= ""; Scenarios ??= new(); JarvisFollow = Math.Clamp(JarvisFollow, 0, 20); AiProvider = Math.Clamp(AiProvider, 0, 1); WallpaperFit = Math.Clamp(WallpaperFit, 0, 2); WallpaperVolume = Math.Clamp(WallpaperVolume, 0, 100); StreamMode = Math.Clamp(StreamMode, 0, 2); PhonePort = Math.Clamp(PhonePort, 1024, 65000); SnapKey = Math.Clamp(SnapKey, 0, 3); SnapLayout = Math.Clamp(SnapLayout, 0, 5); ExcludedApps ??= new(); WidgetList ??= new(); LauncherPins ??= new(); LauncherUsage ??= new(); IslandScalePct = Math.Clamp(IslandScalePct, 80, 130); ProgressStyle = Math.Clamp(ProgressStyle, 0, 9); ProgressColor = Math.Clamp(ProgressColor, 0, 2); ProgressThickness = Math.Clamp(ProgressThickness, 2, 6);
         if (WidgetSlot > 0) { int i = WidgetList.IndexOf("calendar"); string w = WidgetSlot == 1 ? "net" : WidgetSlot == 2 ? "countdown" : "quote"; if (i >= 0) WidgetList[i] = w; else WidgetList.Add(w); WidgetSlot = 0; } WidgetSlot = Math.Clamp(WidgetSlot, 0, 3); CountdownTitle ??= ""; Pinned ??= new(); Todos ??= new(); Clocks ??= new(); DockPinned ??= new();
         TabOrder = TabOrder.Where(t => AllTabs.Contains(t)).Distinct().ToList();
         foreach (var t in AllTabs) if (!TabOrder.Contains(t)) TabOrder.Add(t);

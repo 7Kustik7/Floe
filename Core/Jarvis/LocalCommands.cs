@@ -153,6 +153,17 @@ public static class LocalCommands
         var sc = Scenarios.Find(t);
         if (sc != null) return R("", new { @do = "scenario", name = sc.Name });
 
+        // ---- напоминания: «напомни через 30 минут позвонить маме», «remind me tomorrow at 9 to call John»
+        if (Regex.IsMatch(t, @"^(напомни(те)?|поставь напоминание|запиши|заметка|remind me|note)\b", O))
+        {
+            var (txt, due) = ReminderParser.Parse(text);
+            txt = Regex.Replace(txt, @"^(поставь напоминание|запиши|заметка|note)\s*", "", O).Trim();
+            if (txt.Length > 0) txt = char.ToUpper(txt[0]) + txt[1..];
+            if (txt.Length == 0 || Regex.IsMatch(t, @"^(напомни(те)?|remind me|запиши|заметка|note)$", O)) return R("Что напомнить?");
+            if (due == null) return R("Записал в дела: " + txt, new { @do = "remind", text = txt });
+            return R("Напомню " + ReminderParser.When(due.Value) + ": " + txt, new { @do = "remind", text = txt, due = due.Value.ToString("o") });
+        }
+
         // ---- не беспокоить
         if (Regex.IsMatch(t, @"^((включи|поставь) )?(режим )?не беспокоить$|^((turn on|enable) )?do not disturb( on)?$", O)) return R("Не беспокою — уведомления только в журнал", new { @do = "dnd", on = true });
         if (Regex.IsMatch(t, @"^(выключи|отключи|сними|убери) (режим )?не беспокоить$|^(беспокоить можно|можно беспокоить)$|^(turn off|disable) do not disturb$|^do not disturb off$", O)) return R("Уведомления снова показываю", new { @do = "dnd", on = false });
@@ -224,9 +235,9 @@ public static class LocalCommands
         if (Regex.IsMatch(t, @"^(выключи|погаси) (экран|монитор)$", O)) return R("Выключаю экран", new { @do = "screen_off" });
         if (Regex.IsMatch(t, @"^(сверни все|сверни окна|покажи рабочий стол|рабочий стол)$", O)) return R("Сворачиваю", new { @do = "desktop" });
         if (Regex.IsMatch(t, @"^(закрой|закрыть) (это )?(окно|это|его)$", O)) return R("Закрываю", new { @do = "close_window" });
-        if ((m = Regex.Match(t, @"^(открой|покажи) (буфер( обмена)?|виджеты|музыку|быстрый запуск|систему|уведомления|агентов)$", O)).Success)
+        if ((m = Regex.Match(t, @"^(открой|покажи) (буфер( обмена)?|виджеты|музыку|быстрый запуск|систему|уведомления|агентов|чат|ии чат|дела|заметки)$", O)).Success)
         {
-            string tab = m.Groups[2].Value switch { var s when s.StartsWith("буфер") => "clipboard", "виджеты" => "widgets", "музыку" => "music", "быстрый запуск" => "launcher", "систему" => "system", "уведомления" => "alerts", _ => "agents" };
+            string tab = m.Groups[2].Value switch { var s when s.StartsWith("буфер") => "clipboard", "виджеты" => "widgets", "музыку" => "music", "быстрый запуск" => "launcher", "систему" => "system", "уведомления" => "alerts", "чат" or "ии чат" => "chat", "дела" or "заметки" => "widgets", _ => "agents" };
             return R("Открываю", new { @do = "island", tab });
         }
 

@@ -767,6 +767,7 @@ public sealed class Jarvis
 - {"do":"click","name":"<надпись кнопки>"} — нажать кнопку, ссылку, вкладку или пункт меню в активном окне
 - {"do":"scroll","dir":1|-1} — листать вниз (1) или вверх (-1)
 - {"do":"key","keys":"enter|esc|tab|ctrl+t|ctrl+w|alt+left|alt+tab|f5|..."} — нажать клавиши
+- {"do":"remind","text":"...","due":"2026-12-14T18:30:00"} — напоминание или заметка в «Дела» (due можно не указывать)
 - {"do":"dnd","on":true|false} — режим «Не беспокоить» (уведомления не всплывают)
 - {"do":"scenario","name":"<имя режима>"} — запустить режим (сценарий) из списка в блоке «Сейчас»
 - {"do":"scenario_create","name":"<имя>","steps":"команда; команда; ..."} — создать режим из простых команд (как их говорят Джарвису)
@@ -1020,6 +1021,13 @@ public sealed class Jarvis
                     break;
                 }
                 case "type": { string t = S("text"); if (t.Length > 0) RemoteInput.Type(t); break; }
+                case "remind":
+                {
+                    DateTime? due = DateTime.TryParse(S("due"), null, System.Globalization.DateTimeStyles.RoundtripKind, out var dd) ? dd : null;
+                    Store.S.Todos.Insert(0, new TodoItem { Text = S("text"), Due = due });
+                    Store.SaveSoon();
+                    break;
+                }
                 case "dnd": Store.S.DoNotDisturb = B("on", !Store.S.DoNotDisturb); Store.Save(); AppHost.Island?.Kick(); break;
             }
         }

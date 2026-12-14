@@ -28,8 +28,8 @@
     <SatelliteResourceLanguages>ru;en</SatelliteResourceLanguages>
     <DebugType>none</DebugType>
     <NoWarn>$(NoWarn);CA1416;CS4014;CS1998;CS0649;CS0169;CS0414;CS8981;CS0618</NoWarn>
-    <Version>4.38.0</Version>
-    <FileVersion>4.38.0.0</FileVersion>
+    <Version>4.39.0</Version>
+    <FileVersion>4.39.0.0</FileVersion>
     <Company>tomscorp</Company>
     <Authors>tomscorp</Authors>
     <Product>Floe</Product>
