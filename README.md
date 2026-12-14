@@ -97,6 +97,14 @@ dotnet publish Notchpic\Notchpic.csproj -c Release -p:Platform=x64 -r win-x64 --
 ```
 
 C#, .NET 8, WinUI 3 (Windows App SDK), SkiaSharp. Every push to `main` is built by GitHub Actions and published as a release.
+
+## Authors
+
+- **Tommy** ([@7Kustik7](https://github.com/7Kustik7)) — idea, design, testing, everything that matters
+- **Claude** (AI by Anthropic) — coding partner
+
+## License
+
 [MIT](LICENSE) © 2026 tomscorp.
 
 If you like Floe, a ⭐ helps other people find it.
@@ -186,6 +194,11 @@ dotnet publish Notchpic\Notchpic.csproj -c Release -p:Platform=x64 -r win-x64 --
 
 Без аккаунтов, телеметрии и рекламы. Настройки и журнал хранятся только на компьютере, в `%LOCALAPPDATA%\Floe`.
 Онлайн-функции (погода, тексты песен, обложки, Джарвис с вашим ключом ИИ, лайки Яндекс Музыки) включаются и выключаются в Floe Studio — подробно в [PRIVACY.md](PRIVACY.md).
+
+## Авторы
+
+- **Tommy** ([@7Kustik7](https://github.com/7Kustik7)) — идея, дизайн, тестирование и всё главное
+- **Claude** (ИИ от Anthropic) — помощник по коду
 
 ## Лицензия
 
