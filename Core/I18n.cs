@@ -41,6 +41,21 @@ public static class L
         return $"{Math.Max(0, d.Seconds)} {sec}";
     }
 
+    /// <summary>Дата словами на языке интерфейса: «понедельник, 14 декабря» / «Monday, December 14».</summary>
+    public static string Date(DateTime d)
+    {
+        try
+        {
+            return Lang switch
+            {
+                "en" => d.ToString("dddd, MMMM d", CultureInfo.GetCultureInfo("en-US")),
+                "uz" => d.ToString("dddd, d-MMMM", CultureInfo.GetCultureInfo("uz-Latn-UZ")),
+                _ => d.ToString("dddd, d MMMM", CultureInfo.GetCultureInfo("ru-RU")),
+            };
+        }
+        catch { return d.ToString("dddd, d MMMM", CultureInfo.GetCultureInfo("ru-RU")); }
+    }
+
     public static string FromSystem()
     {
         try
@@ -319,6 +334,10 @@ public static class L
         ["БОЛЬШЕ ВСЕГО ПАМЯТИ"] = ("TOP MEMORY APPS", "ENG KO'P XOTIRA"),
         ["безопасно"] = ("safe", "xavfsiz"),
         ["Сжать"] = ("Trim", "Siqish"),
+        [" ГБ свободно"] = (" GB free", " GB bo'sh"),
+        ["Оптимизатор диска · "] = ("Disk cleanup · ", "Disk tozalash · "),
+        [" можно освободить ("] = (" can be freed (", " bo'shatish mumkin ("),
+        [" файлов)"] = (" files)", " fayl)"),
         ["Считаю…"] = ("Counting…", "Hisoblanmoqda…"),
         ["Нажмите «Найти»"] = ("Press “Scan”", "«Qidirish»ni bosing"),
         ["Временные файлы, отчёты о сбоях, кэш шейдеров (старше суток)"] = ("Temp files, crash reports, shader cache (older than a day)", "Vaqtinchalik fayllar, nosozlik hisobotlari, sheyder keshi (bir kundan eski)"),

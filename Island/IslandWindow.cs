@@ -1192,15 +1192,21 @@ public sealed class IslandWindow : LayeredWindow, IFrame
             var tz = ui.Add(r, "tab:" + id, () => Select(id));
             if (Store.S.TabWheel) tz.Wheel = d => { int k = Math.Clamp(tabs.IndexOf(current) + (d < 0 ? 1 : -1), 0, tabs.Count - 1); Select(tabs[k].Id); };
         }
-        // название вкладки
-        if (current != null)
-            Gfx.Text(c, current.Name, new SKRect(tx + tabs.Count * (tw + tgap) + 8, ty, x0 + EW - 230, ty + 30), 13, tok.Dim, true);
-
         // --- справа: нагрузка и шестерёнка ---
         var st = AppHost.Stats;
         var bat = QuickSettings.Battery();
+        float tabsEnd = tx + tabs.Count * (tw + tgap) + 8;
+        float statsRight = x0 + EW - 54;
         string stats = $"CPU {st.Cpu}%  ·  RAM {st.RamUsedGb:0.0} ГБ" + (bat.present ? $"  ·  {bat.percent}%" + (bat.charging ? "⚡" : "") : "");
-        Gfx.Text(c, stats, new SKRect(x0 + EW - 260, ty, x0 + EW - 54, ty + 30), 11, tok.Dim, false, Align.Right);
+        if (statsRight - Gfx.Measure(stats, 11) < tabsEnd + 8) stats = $"CPU {st.Cpu}%  ·  {st.RamUsedGb:0.0} ГБ";   // мало места — короче
+        float statsW = Gfx.Measure(stats, 11);
+        if (statsRight - statsW >= tabsEnd + 8)
+            Gfx.Text(c, stats, new SKRect(statsRight - statsW - 2, ty, statsRight, ty + 30), 11, tok.Dim, false, Align.Right);
+        else statsW = -8;    // совсем тесно — нагрузку не показываем
+        // название вкладки — только если помещается между вкладками и нагрузкой, без наложения
+        float nameRight = statsRight - statsW - 14;
+        if (current != null && nameRight - tabsEnd >= Gfx.Measure(current.Name, 13, true) + 4)
+            Gfx.Text(c, current.Name, new SKRect(tabsEnd, ty, nameRight, ty + 30), 13, tok.Dim, true);
         if (Locked) Gfx.Icon(c, "\uE72E", new SKRect(x0 + EW - 72, ty, x0 + EW - 48, ty + 30), 12, Themes.Accent);
         ui.IconButton(c, "gear", new SKRect(x0 + EW - 46, ty, x0 + EW - 16, ty + 30), "", 14, tok.Dim, SKColors.Transparent, AppHost.OpenSettings);
 

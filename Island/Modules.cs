@@ -631,7 +631,7 @@ public sealed class WidgetsModule : ModuleBase
         Gfx.Fill(c, clockR, 16, t.Card);
         var now = DateTime.Now;
         Gfx.Text(c, now.ToString("HH:mm"), R(clockR.Left + 12, clockR.Top + 8, clockR.Width - 24, 34), 28, t.Text, true);
-        Gfx.Text(c, now.ToString("dddd, d MMMM", new System.Globalization.CultureInfo("ru-RU")), R(clockR.Left + 12, clockR.Top + 42, clockR.Width - 24, 16), 11, t.Dim);
+        Gfx.Text(c, L.Date(now), R(clockR.Left + 12, clockR.Top + 42, clockR.Width - 24, 16), 11, t.Dim);
         float wy = clockR.Top + 66;
         foreach (var wc in Store.S.Clocks.Take(3))
         {
