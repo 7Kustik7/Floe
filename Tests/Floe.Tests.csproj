@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Автотесты Floe: запускаются в GitHub Actions на каждый push (dotnet run --project Tests). Без внешних пакетов. -->
+  <!-- Автотесты Floe: запускаются в GitHub Actions на каждый push командой dotnet run. Без внешних пакетов. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
