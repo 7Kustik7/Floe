@@ -4,13 +4,14 @@ using System.Text.Json;
 namespace MyNotch.Core;
 
 /// <summary>
-/// Распознавание речи прямо на компьютере (Vosk, малая русская модель ~45 МБ, Apache 2.0).
+/// Распознавание речи прямо на компьютере (Vosk, малая модель ~40–45 МБ, Apache 2.0): русская, а при английском интерфейсе — английская.
 /// Слово «Джарвис» и быстрые команды понимаются мгновенно и без интернета; модель скачивается один раз.
 /// </summary>
 public static class VoskEngine
 {
-    const string ModelName = "vosk-model-small-ru-0.22";
-    const string ModelUrl = "https://alphacephei.com/vosk/models/" + ModelName + ".zip";
+    static string ModelName => L.Lang == "en" ? "vosk-model-small-en-us-0.15" : "vosk-model-small-ru-0.22";
+    static string ModelUrl => "https://alphacephei.com/vosk/models/" + ModelName + ".zip";
+    static string loadedName;     // какая модель сейчас в памяти — язык могли сменить
 
     static Vosk.Model model;
     static Task loading;
@@ -23,14 +24,17 @@ public static class VoskEngine
     /// <summary>Загрузить модель (скачать при первом запуске). Можно вызывать сколько угодно раз.</summary>
     public static Task EnsureAsync()
     {
-        if (model != null) return Task.CompletedTask;
+        if (model != null && loadedName == ModelName) return Task.CompletedTask;
+        if (model != null && loading == null) Unload();       // сменили язык интерфейса — нужна другая модель
         return loading ??= Task.Run(async () =>
         {
             try
             {
+                string name = ModelName;
                 if (!File.Exists(Path.Combine(ModelDir, "am", "final.mdl")))
                 {
                     Status = "Скачиваю распознавание речи (45 МБ)…";
+                    if (name != ModelName) return;
                     AppHost.Dq?.TryEnqueue(() => AppHost.Island?.ShowPeek("", L.T("Джарвис"), L.T(Status), Jarvis.Cyan, -1, null, 4000));
                     Log.Write("джарвис: скачиваю модель распознавания " + ModelName);
                     Directory.CreateDirectory(Dir);
@@ -48,6 +52,7 @@ public static class VoskEngine
                 }
                 Vosk.Vosk.SetLogLevel(-1);
                 model = new Vosk.Model(ModelDir);
+                loadedName = name;
                 Status = "Готово";
                 Log.Write("джарвис: распознавание на компьютере готово");
             }

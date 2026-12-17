@@ -47,6 +47,7 @@ public sealed partial class MainWindow
         RowToggle("watchdog", "Сторож восстановления", "Если Floe закроется с ошибкой, сторож вернёт панель задач Windows и перезапустит программу (не чаще 3 раз за 10 минут).", S.Watchdog, v => S.Watchdog = v);
         RowToggle("autoupdgh", "Обновляться автоматически", "При запуске Floe и раз в 6 часов проверяет релизы на GitHub; новая версия ставится сама и Floe перезапускается. Настройки сохраняются", S.AutoUpdateGitHub, v => S.AutoUpdateGitHub = v);
         Row("Проверить обновления", "Сейчас: Floe " + (Bridge.MyNotchVersion() is { Length: > 0 } vv ? vv : "—"), 170, 34, r => Button(pc, "chkupd", r, "Проверить", () => Bridge.Send(Bridge.CheckUpdate), false, "\uE895"));
+        Row("Знакомство с островком", "Подсказки прямо на островке: что он умеет и куда нажимать", 200, 34, r => Button(pc, "tour", r, "Показать", () => Bridge.Send(Bridge.Tour), false, "\uE897"));
         Row("Приветствие", "Короткая настройка в несколько шагов, как при первом запуске", 200, 34, r => Button(pc, "welcome", r, "Запустить снова", () => { welcome = true; wstep = 0; Invalidate(); }));
         Group("Экономия");
         RowToggle("sleep", "Засыпать в играх и полноэкранном видео", "Островок и панель исчезают, опросы останавливаются, приоритет — самый низкий. Развёрнутые окна, Alt+Tab и «Ножницы» сном не считаются.", S.SleepInFullscreen, v => S.SleepInFullscreen = v);

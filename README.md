@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>A free, open-source Dynamic Island and floating taskbar for Windows 10 &amp; 11</b><br>
-  music · calls · widgets · clipboard · quick launch · offline voice assistant
+  music · calls · weather · widgets · clipboard · quick launch · offline voice assistant · dictation
 </p>
 
 <p align="center">
@@ -20,6 +20,16 @@
 
 Floe puts a small capsule at the top of your screen that grows into an island when you need it — like Dynamic Island on iPhone — and can replace the Windows taskbar with a clean floating dock.
 Everything is configured in a separate app, **Floe Studio**, that doesn't run in the background.
+
+<p align="center"><img src="docs/tour.gif" width="720" alt="Floe in 20 seconds"></p>
+
+### How it works — 3 steps
+
+1. **Install** — download [Floe-Setup.exe](../../releases/latest/download/Floe-Setup.exe) and run it. A short tour on the island shows you around.
+2. **Just use your PC** — the pill at the top shows what's happening: the song that's playing, a call, a timer, a download. Scroll over it to change the volume.
+3. **Hover to open** — the island expands with tabs: music with lyrics, weather, widgets, app launcher, AI chat. Press **Ctrl+Alt+J** for Jarvis or **Ctrl+Alt+D** to dictate.
+
+Want to change something? Open **Floe Studio** from the Start menu.
 
 <p align="center"><img src="docs/demo.gif" width="760" alt="Floe island tabs"></p>
 
@@ -66,7 +76,7 @@ Everything is configured in a separate app, **Floe Studio**, that doesn't run in
 - Modes: one phrase runs several actions ("game mode" → Steam, Discord, volume 40)
 - Questions and complex requests through your own free Gemini or Groq key
 - Speech recognition (Vosk) and a neural voice (Piper) run on your PC
-- Understands Russian and English
+- Understands Russian and English: with the English interface it downloads an English speech model and answers with the Windows voice
 
 **Taskbar and more**
 - Floating dock with magnification, live window previews and tray icons
@@ -120,6 +130,14 @@ If you like Floe, a ⭐ helps other people find it.
 Вверху экрана живёт маленькая капсула: музыка, звонки, виджеты, буфер обмена, быстрый запуск. Внизу — аккуратная панель-остров вместо обычной панели задач.
 И голосовой помощник **Джарвис**: открывает программы, папки, профили Chrome и аккаунты Steam, управляет музыкой и отвечает на вопросы.
 Настройки — в отдельном приложении **Floe Studio**: открыли, поменяли, закрыли. В фоне оно не работает.
+
+### Как это работает — 3 шага
+
+1. **Установите** — скачайте [Floe-Setup.exe](../../releases/latest/download/Floe-Setup.exe) и запустите. Короткое знакомство на островке всё покажет.
+2. **Просто пользуйтесь компьютером** — пилюля вверху показывает, что происходит: какая песня играет, звонок, таймер, загрузка. Колесо мыши над ней — громкость.
+3. **Наведите курсор** — островок раскроется: музыка с текстом песни, погода, виджеты, запуск программ, ИИ-чат. **Ctrl+Alt+J** — Джарвис, **Ctrl+Alt+D** — диктовка.
+
+Хотите что-то поменять — откройте **Floe Studio** из меню «Пуск».
 
 ## Что умеет
 
