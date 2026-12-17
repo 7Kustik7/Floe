@@ -61,6 +61,8 @@ public static class GitHubUpdater
             foreach (var a in root.GetProperty("assets").EnumerateArray())
                 if (a.GetProperty("name").GetString() == "Floe.zip") { url = a.GetProperty("browser_download_url").GetString(); size = a.GetProperty("size").GetInt64(); }
 
+            // качаем только из релизов этого репозитория по https
+            if (url != null && !url.StartsWith($"https://github.com/{Repo}/releases/download/", StringComparison.OrdinalIgnoreCase)) { Log.Write("обновление: чужая ссылка, пропускаю"); url = null; }
             if (Ver(tag) <= Ver(AppHost.Version) || url == null)
             {
                 Status = "у вас последняя версия " + AppHost.Version;

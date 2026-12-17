@@ -336,8 +336,15 @@ public static class PcControl
         return res.OrderByDescending(f => f.Modified).ToList();
     }
 
+    // скрипты и установщики голосом не запускаем: имя файла или окна мог подсунуть кто угодно
+    static readonly HashSet<string> Risky = new(StringComparer.OrdinalIgnoreCase)
+    { ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".scr", ".msi", ".msp", ".jar", ".com", ".pif", ".reg", ".cpl", ".appref-ms" };
+
+    public static bool IsRisky(string path) => Risky.Contains(Path.GetExtension(path ?? ""));
+
     public static string OpenPath(string path)
     {
+        if (IsRisky(path)) return L.T("Скрипты и установщики голосом не запускаю — откройте этот файл сами");
         try
         {
             if (path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) Process.Start(new ProcessStartInfo("explorer.exe", path) { UseShellExecute = true });

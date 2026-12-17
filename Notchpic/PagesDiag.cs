@@ -201,8 +201,12 @@ public sealed partial class MainWindow
                     string p = Path.Combine(Store.Dir, name);
                     if (!File.Exists(p)) continue;
                     using var src = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                    using var dst = z.CreateEntry(name).Open();
-                    src.CopyTo(dst);
+                    using var rd = new StreamReader(src);
+                    string text = rd.ReadToEnd();
+                    // что говорили Джарвису и диктовали — личное: в отчёт не кладём
+                    if (name == "log.txt") text = System.Text.RegularExpressions.Regex.Replace(text, "«[^»\n]*»", "«…»");
+                    using var dst = new StreamWriter(z.CreateEntry(name).Open());
+                    dst.Write(text);
                 }
                 // настройки — без ключей и токенов
                 string sp = Path.Combine(Store.Dir, "settings4.json");
@@ -210,6 +214,17 @@ public sealed partial class MainWindow
                 {
                     string json = File.ReadAllText(sp);
                     json = System.Text.RegularExpressions.Regex.Replace(json, "\"(GeminiKey|GroqKey|YmToken|PhoneToken)\"\\s*:\\s*\"[^\"]*\"", "\"$1\": \"(скрыто)\"");
+                    try
+                    {
+                        // закреплённое в буфере, дела, день рождения и город — тоже личное
+                        var node = System.Text.Json.Nodes.JsonNode.Parse(json) as System.Text.Json.Nodes.JsonObject;
+                        if (node != null)
+                        {
+                            foreach (var k in new[] { "Pinned", "Todos", "Birthday", "City", "CountdownTitle", "Notes" }) if (node.ContainsKey(k)) node[k] = "(скрыто)";
+                            json = node.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                        }
+                    }
+                    catch { }
                     using var w = new StreamWriter(z.CreateEntry("settings.json").Open());
                     w.Write(json);
                 }

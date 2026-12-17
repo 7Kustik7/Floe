@@ -225,6 +225,10 @@ public sealed class PhoneServer
         using var _ = client;
         try
         {
+            // пульт — только для домашней сети: чужие адреса из интернета не обслуживаем
+            var ip = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
+            if (ip == null || !IsLocal(ip)) return;
+            if (Blocked(ip)) return;
             client.ReceiveTimeout = 5000; client.SendTimeout = 5000;
             var ns = client.GetStream();
             var buf = new byte[16384];
@@ -256,8 +260,9 @@ public sealed class PhoneServer
             if (qi >= 0) { path = target[..qi]; query = target[(qi + 1)..]; }
             var q = ParseQuery(query);
             q.TryGetValue("k", out var key);
-            if (key != Store.S.PhoneToken || string.IsNullOrEmpty(key))
+            if (string.IsNullOrEmpty(key) || !SameToken(key, Store.S.PhoneToken))
             {
+                Failed(ip);
                 await Send(ns, 403, "text/html; charset=utf-8", Encoding.UTF8.GetBytes("<meta name=viewport content='width=device-width'><body style='font:16px system-ui;background:#111;color:#eee;padding:24px'>" + WebUtility.HtmlEncode(L.T("Откройте ссылку из Floe Studio → «Телефон» — в ней есть код доступа.")) + "</body>"));
                 return;
             }
@@ -305,6 +310,36 @@ public sealed class PhoneServer
         }
         catch { }
     }
+
+    /// <summary>Локальная сеть: 10.x, 172.16–31.x, 192.168.x, 169.254.x, свой компьютер, IPv6 fe80::/fc00::.</summary>
+    static bool IsLocal(IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (IPAddress.IsLoopback(ip)) return true;
+        if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+            return ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || (ip.GetAddressBytes()[0] & 0xFE) == 0xFC;
+        var b = ip.GetAddressBytes();
+        return b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254);
+    }
+
+    // неверный код 10 раз — адрес отдыхает 10 минут (от подбора)
+    static readonly Dictionary<string, (int n, DateTime until)> fails = new();
+    static bool Blocked(IPAddress ip)
+    {
+        lock (fails) return fails.TryGetValue(ip.ToString(), out var f) && f.n >= 10 && DateTime.UtcNow < f.until;
+    }
+    static void Failed(IPAddress ip)
+    {
+        lock (fails)
+        {
+            string k = ip.ToString();
+            var f = fails.TryGetValue(k, out var v) && DateTime.UtcNow < v.until ? v : (0, DateTime.UtcNow.AddMinutes(10));
+            fails[k] = (f.Item1 + 1, f.Item2);
+            if (fails.Count > 500) fails.Clear();
+        }
+    }
+    static bool SameToken(string a, string b) =>
+        b != null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
 
     static int IndexOf(byte[] b, int len, string s)
     {
