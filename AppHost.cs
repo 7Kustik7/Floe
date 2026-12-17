@@ -12,9 +12,10 @@ namespace MyNotch;
 /// <summary>Связывает всё вместе: сервисы, окна, горячие клавиши, трей, сон в играх, сторож.</summary>
 public static class AppHost
 {
-    public const string Version = "4.43";
+    public const string Version = "4.44";
     public static readonly string[] WhatsNew =
     {
+        "4.44: интерфейс переведён на английский и узбекский; знакомство с островком при первом запуске; меньше вкладок для новичков; установка одним файлом Floe-Setup.exe; автотесты.",
         "4.43: диктовка больше не печатает «gggg» — тишина по краям обрезается, язык определяется сам.",
         "4.42: название вкладки больше не наезжает на CPU и RAM; оптимизатор диска и дата переведены на английский и узбекский.",
         "4.41: вкладка «Погода» с почасовым прогнозом и карточками; пилюля показывает часы с погодой, загрузки, камеру и микрофон, таймер с подписью, гирлянду; кнопки «+10 мин» и «Ещё раз»; настроения персонажей; диктовка Ctrl+Alt+D.",
@@ -129,6 +130,7 @@ public static class AppHost
         if (!Store.S.WelcomeDone)
         {
             Store.S.WelcomeDone = true; Store.Save();
+            _ = Task.Delay(15000).ContinueWith(_ => Dq.TryEnqueue(() => Tour(0)));   // короткое знакомство на самом островке
             _ = Task.Delay(2500).ContinueWith(_ => Dq.TryEnqueue(() =>
             {
                 try
@@ -257,7 +259,7 @@ public static class AppHost
         if (Environment.GetCommandLineArgs().Contains("--updated"))
         {
             Store.S.LastVersion = Version; Store.SaveSoon();
-            Island.ShowPeek("", "Floe обновлён до " + Version, WhatsNew.Length > 0 ? WhatsNew[0] : "", new SKColor(48, 209, 88), -1, null, 6000);
+            Island.ShowPeek("", "Floe обновлён до " + Version, WhatsNew.Length > 0 ? L.T(WhatsNew[0]) : "", new SKColor(48, 209, 88), -1, null, 6000);
         }
         else if (Store.S.LastVersion != Version)
         {
@@ -306,6 +308,24 @@ public static class AppHost
     }
 
     /// <summary>Событие: в журнал уведомлений и (если не тихо) короткий показ на островке.</summary>
+    /// <summary>Знакомство при первом запуске: 4 карточки на островке, «Далее» — следующая.</summary>
+    public static void Tour(int step)
+    {
+        var blue = new SKColor(10, 132, 255);
+        (string g, string t, string sub)[] steps =
+        {
+            ("\uE734", "Привет! Это Floe", "Наведите курсор на островок — он раскроется"),
+            ("\uE8D6", "Включите музыку", "Пилюля покажет трек, а раскрытый островок — обложку и текст песни"),
+            ("\uE720", "Голос и диктовка", "Ctrl+Alt+J — Джарвис, Ctrl+Alt+D — диктовка в любое поле"),
+            ("\uE713", "Всё настраивается", "Floe Studio — в меню «Пуск»: вкладки, тема, персонажи, клавиши"),
+        };
+        if (step < 0 || step >= steps.Length || Island == null) return;
+        var st = steps[step];
+        bool last = step == steps.Length - 1;
+        Island.ShowCard(st.g, L.T(st.t), L.T(st.sub), blue, 60000,
+            (L.T(last ? "Готово" : "Далее"), "", () => { if (!last) Dq?.TryEnqueue(() => Tour(step + 1)); }));
+    }
+
     public static void Notify(string glyph, string title, string sub, SKColor color, bool quiet = false)
     {
         Alerts.Add(new AlertItem { Glyph = glyph, Title = title, Text = sub ?? "" });

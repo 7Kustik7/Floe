@@ -77,11 +77,12 @@ Everything is configured in a separate app, **Floe Studio**, that doesn't run in
 
 ## Install
 
-1. Download **Floe.zip** from [Releases](../../releases/latest).
-2. Extract it (right-click → Extract All…).
-3. Run **Floe Setup** — it installs in a few seconds.
+Download **[Floe-Setup.exe](../../releases/latest/download/Floe-Setup.exe)** and run it — it downloads the latest release and installs Floe in under a minute.
+
+Or manually: download **Floe.zip** from [Releases](../../releases/latest), extract it and run **Floe Setup**.
 
 Releases are not code-signed yet, so Windows SmartScreen may say "Windows protected your PC" — click **More info → Run anyway**.
+Every release is built from this source by GitHub Actions; its SHA-256 checksums are listed in the release notes. You can also check any file on [VirusTotal](https://www.virustotal.com/gui/home/upload).
 Floe updates itself: at start and every 6 hours it installs the newest release from GitHub (can be turned off in Floe Studio → General).
 Uninstall: Floe Studio → About → Uninstall (restores the Windows taskbar and wallpaper).
 
@@ -165,14 +166,15 @@ If you like Floe, a ⭐ helps other people find it.
 
 ## Установка
 
-1. Скачайте **Floe.zip** из раздела [Releases](../../releases).
-2. Распакуйте архив (правой кнопкой → «Извлечь всё…»).
-3. Запустите **Floe Setup**.
+Скачайте **[Floe-Setup.exe](../../releases/latest/download/Floe-Setup.exe)** и запустите — он сам скачает последнюю версию и установит Floe меньше чем за минуту.
+
+Или вручную: скачайте **Floe.zip** из раздела [Releases](../../releases/latest), распакуйте и запустите **Floe Setup**.
 
 В релизе Floe уже собран: установщик просто копирует программу и создаёт ярлыки на рабочем столе и в меню «Пуск» (папка tomscorp) — за несколько секунд.
 Удаление: Floe Studio → «О программе» → «Удалить…» — убирает всё и возвращает панель задач и обои Windows.
 
 Сборки пока не подписаны, поэтому Windows может показать «Windows защитила ваш компьютер» — нажмите «Подробнее» → «Выполнить в любом случае».
+Каждый релиз собирается из этого кода в GitHub Actions; контрольные суммы SHA-256 — в описании релиза. Любой файл можно проверить на [VirusTotal](https://www.virustotal.com/gui/home/upload).
 
 Подробная инструкция на русском — в **README.txt** внутри архива.
 

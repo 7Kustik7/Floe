@@ -513,9 +513,9 @@ public sealed class WidgetsModule : ModuleBase
         var left = Store.S.CountdownDate - DateTime.Now;
         Gfx.Text(c, "ОБРАТНЫЙ ОТСЧЁТ", R(r.Left + 12, r.Top + 8, r.Width - 24, 14), 10, t.Dim, true);
         Gfx.Text(c, Store.S.CountdownTitle, R(r.Left + 12, r.Top + 24, r.Width - 24, 18), 13, t.Text, true);
-        string big = left.TotalSeconds <= 0 ? "Наступило!" : left.TotalDays >= 1 ? $"{(int)left.TotalDays}д {left.Hours:00}ч {left.Minutes:00}м" : $"{left.Hours:00}:{left.Minutes:00}:{left.Seconds:00}";
+        string big = left.TotalSeconds <= 0 ? "Наступило!" : left.TotalDays >= 1 ? (L.Lang == "ru" ? $"{(int)left.TotalDays}д {left.Hours:00}ч {left.Minutes:00}м" : L.Lang == "uz" ? $"{(int)left.TotalDays}k {left.Hours:00}s {left.Minutes:00}d" : $"{(int)left.TotalDays}d {left.Hours:00}h {left.Minutes:00}m") : $"{left.Hours:00}:{left.Minutes:00}:{left.Seconds:00}";
         Gfx.Text(c, big, R(r.Left + 12, r.Top + 48, r.Width - 24, 30), 18, Themes.Accent, true);
-        Gfx.Text(c, Store.S.CountdownDate.ToString("ddd, d MMM · HH:mm", new System.Globalization.CultureInfo("ru-RU")), R(r.Left + 12, r.Top + 82, r.Width - 24, 16), 11, t.Dim);
+        Gfx.Text(c, Store.S.CountdownDate.ToString("ddd, d MMM · HH:mm", L.Culture), R(r.Left + 12, r.Top + 82, r.Width - 24, 16), 11, t.Dim);
         if (left.TotalDays < 1) busy = true;
     }
 
@@ -591,8 +591,8 @@ public sealed class WidgetsModule : ModuleBase
                 Gfx.Emoji(c, S2.Emoji, R(r.Left + 10, r.Top + 10, 40, 40), 26);
                 Gfx.Text(c, S2.Ok ? $"{Math.Round(S2.TopTemp):0}°" : "—°", R(r.Left + 56, r.Top + 10, r.Width - 90, 30), 24, t.Text, true);
                 var rs = S2.Current;
-                Gfx.Text(c, rs == null ? "Курорт не выбран" : $"{rs.Name} · {L.T("верх")} {rs.Top} м", R(r.Left + 56, r.Top + 38, r.Width - 64, 14), 10, t.Dim);
-                Gfx.Text(c, S2.Ok && rs != null ? $"{L.T("Низ")} {rs.Base} м: {Math.Round(S2.BaseTemp):0}°" : S2.Text, R(r.Left + 12, r.Top + 58, r.Width - 24, 16), 11, t.Text);
+                Gfx.Text(c, rs == null ? "Курорт не выбран" : $"{L.T(rs.Name)} · {L.T("верх")} {rs.Top} {L.T("м")}", R(r.Left + 56, r.Top + 38, r.Width - 64, 14), 10, t.Dim);
+                Gfx.Text(c, S2.Ok && rs != null ? $"{L.T("Низ")} {rs.Base} {L.T("м")}: {Math.Round(S2.BaseTemp):0}°" : S2.Text, R(r.Left + 12, r.Top + 58, r.Width - 24, 16), 11, t.Text);
                 Gfx.Text(c, S2.Ok ? $"Снег {Math.Round(S2.SnowDepthCm):0} см · за сутки +{S2.NewSnowCm:0.#} см" : "", R(r.Left + 12, r.Top + 75, r.Width - 24, 16), 11, new SKColor(120, 200, 255));
                 Gfx.Text(c, S2.Ok ? $"Ветер {Math.Round(S2.WindKmh):0} км/ч · ощущ. {Math.Round(S2.TopFeels):0}°" : "", R(r.Left + 12, r.Top + 92, r.Width - 24, 16), 11, t.Dim);
             }
@@ -1003,7 +1003,7 @@ public sealed class ShelfModule : ModuleBase
         {
             if (Directory.Exists(p)) return "папка";
             long b = new FileInfo(p).Length;
-            return b < 1024 ? $"{b} Б" : b < 1048576 ? $"{b / 1024.0:0} КБ" : b < 1073741824 ? $"{b / 1048576.0:0.0} МБ" : $"{b / 1073741824.0:0.00} ГБ";
+            return b < 1024 ? $"{b} {L.T("Б")}" : b < 1048576 ? $"{b / 1024.0:0} {L.T("КБ")}" : b < 1073741824 ? $"{b / 1048576.0:0.0} {L.T("МБ")}" : $"{b / 1073741824.0:0.00} {L.T("ГБ")}";
         }
         catch { return "нет доступа"; }
     }
@@ -1033,7 +1033,7 @@ public sealed class ShelfModule : ModuleBase
         // --- заголовок ---
         Push(c, 0, R(a.Left, a.Top, a.Width, 30));
         int n = files.Count;
-        string word = n % 10 == 1 && n % 100 != 11 ? "файл" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "файла" : "файлов";
+        string word = L.Lang == "en" ? (n == 1 ? "file" : "files") : L.Lang == "uz" ? "fayl" : n % 10 == 1 && n % 100 != 11 ? "файл" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "файла" : "файлов";
         Gfx.Text(c, $"{n} {word} на полке · тяните, чтобы перенести · правая кнопка — показать в папке", R(a.Left, a.Top, a.Width - 100, 30), 12, t.Dim);
         ui.Button(c, "clearShelf", R(a.Right - 92, a.Top + 1, 92, 28), 14, t.Card, t.CardHover, r => Gfx.Text(c, "Очистить", r, 12, t.Text, false, Align.Center), () => { files.Clear(); });
         Pop(c);

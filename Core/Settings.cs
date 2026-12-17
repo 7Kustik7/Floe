@@ -294,7 +294,7 @@ public class AppSettings
     public int DockTrayInline { get; set; } = 3;          // сколько значков трея показывать прямо на панели
     public int FontScalePct { get; set; } = 100;          // размер шрифта, %
     public int ExpandedWidthPct { get; set; } = 100;      // ширина открытого островка, %
-    public List<string> TabsOff { get; set; } = new();
+    public List<string> TabsOff { get; set; } = new() { "clipboard", "controls", "agents", "system", "alerts" };   // новичку — только главные вкладки, остальные включаются в Floe Studio
     public int HoverDelay { get; set; } = 140;
     public int AutoHideUp { get; set; } = 1;              // 0 выкл, 1 только в Chrome, 2 любое окно у верхнего края, 3 всегда
     public int ExpandedHeight { get; set; } = 300;        // высота открытого островка, px (ширина не меняется)

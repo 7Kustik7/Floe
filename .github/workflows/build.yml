@@ -27,12 +27,15 @@ jobs:
           $v = [regex]::Match($src, 'Version = "([0-9.]+)"').Groups[1].Value
           $note = [regex]::Match($src, '"' + [regex]::Escape($v) + ': ([^"]+)"').Groups[1].Value
           "version=$v" >> $env:GITHUB_OUTPUT
-          $body = "$note`n`n**Download:** Floe.zip below → extract → run «Floe Setup».`n`nReleases are not code-signed yet: if Windows shows «Windows protected your PC», click **More info → Run anyway**. Privacy: [PRIVACY.md](https://github.com/7Kustik7/Floe/blob/main/PRIVACY.md)"
+          $body = "$note`n`n**Download:** **Floe-Setup.exe** below — run it, it downloads and installs Floe. Or Floe.zip → extract → run «Floe Setup».`n`nReleases are not code-signed yet: if Windows shows «Windows protected your PC», click **More info → Run anyway**. Privacy: [PRIVACY.md](https://github.com/7Kustik7/Floe/blob/main/PRIVACY.md)"
           $body | Out-File notes.md -Encoding utf8
 
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+
+      - name: Tests
+        run: dotnet run --project Tests\Floe.Tests.csproj -c Release
 
       - name: Publish Floe
         run: dotnet publish MyNotch.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -o Prebuilt
@@ -44,7 +47,7 @@ jobs:
         shell: pwsh
         run: |
           $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          & $csc /nologo /codepage:65001 /target:winexe /win32icon:Assets\MyNotch.ico /r:System.Windows.Forms.dll "/out:Floe Setup.exe" Installer\Launcher.cs
+          & $csc /nologo /codepage:65001 /target:winexe /win32icon:Assets\MyNotch.ico /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/out:Floe Setup.exe" Installer\Launcher.cs
           if (-not (Test-Path 'Floe Setup.exe')) { throw 'installer build failed' }
 
       # Подпись SignPath Foundation — включится после одобрения заявки (нужны секрет SIGNPATH_API_TOKEN и ID организации):
@@ -66,6 +69,11 @@ jobs:
         run: |
           $files = @('Floe Setup.exe', 'installer.ps1', 'build.ps1', 'build.bat', 'sign.ps1', 'README.txt', 'LICENSE', 'PRIVACY.md', 'Assets', 'Prebuilt')
           Compress-Archive -Path $files -DestinationPath Floe.zip -CompressionLevel Optimal
+          Copy-Item 'Floe Setup.exe' 'Floe-Setup.exe'
+          # контрольные суммы — в описание релиза, чтобы любой мог проверить файл
+          $zh = (Get-FileHash Floe.zip -Algorithm SHA256).Hash
+          $sh = (Get-FileHash Floe-Setup.exe -Algorithm SHA256).Hash
+          "`n`n**SHA-256**`n`n| File | SHA-256 |`n|---|---|`n| Floe-Setup.exe | ``$sh`` |`n| Floe.zip | ``$zh`` |" | Add-Content notes.md -Encoding utf8
 
       - uses: actions/upload-artifact@v4
         with:
@@ -80,4 +88,6 @@ jobs:
           body_path: notes.md
           target_commitish: ${{ github.sha }}
           make_latest: true
-          files: Floe.zip
+          files: |
+            Floe-Setup.exe
+            Floe.zip

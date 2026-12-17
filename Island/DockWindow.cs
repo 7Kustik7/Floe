@@ -387,7 +387,7 @@ public sealed class DockWindow : LayeredWindow, IFrame
         {
             items.Add((0, null));
             if (a.Wins.Count == 1) items.Add((5, Native.IsIconic(a.Wins[0]) ? "Развернуть" : "Свернуть"));
-            items.Add((3, a.Wins.Count > 1 ? $"Закрыть все окна ({a.Wins.Count})" : "Закрыть окно"));
+            items.Add((3, a.Wins.Count > 1 ? string.Format(L.T("Закрыть все окна ({0})"), a.Wins.Count) : "Закрыть окно"));
         }
         switch (PopupMenu(items))
         {

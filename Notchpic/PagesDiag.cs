@@ -381,7 +381,7 @@ public sealed partial class MainWindow
                 string country = r0.TryGetProperty("country", out var cn) ? cn.GetString() : "";
                 // низ — высота найденного места, верх — примерно на 700 м выше: поправьте под свой курорт
                 foundResort = new Resort { Name = name, Lat = lat, Lon = lon, Base = elev, Top = elev + 700 };   // добавим в потоке окна
-                resortMsg = $"Добавлен «{name}»{(country.Length > 0 ? ", " + country : "")} — проверьте высоты низа и верха";
+                resortMsg = string.Format(L.T("Добавлен «{0}»{1} — проверьте высоты низа и верха"), name, country.Length > 0 ? ", " + country : "");
             }
             catch (Exception ex) { resortMsg = "Нет связи: " + ex.Message; }
             finally { resortBusy = false; }

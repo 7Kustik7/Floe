@@ -400,8 +400,9 @@ public sealed class IslandWindow : LayeredWindow, IFrame
             if (pz != null && pz.Click != null && (pz.Id.StartsWith("pk:") || pz.Id.StartsWith("pill:")))
             {
                 bool card = pz.Id.StartsWith("pk:");
-                try { pz.Click(); } catch (Exception ex) { Log.Write(ex); }
-                if (card) { peekActions = null; peekUntil = 0; SetState(IState.Idle); }
+                var click = pz.Click;
+                if (card) { peekActions = null; peekUntil = 0; SetState(IState.Idle); }   // сначала закрыть — кнопка может показать следующую карточку
+                try { click(); } catch (Exception ex) { Log.Write(ex); }
                 Kick();
                 return;
             }
@@ -1005,7 +1006,7 @@ public sealed class IslandWindow : LayeredWindow, IFrame
                 Gfx.Icon(c, "", new SKRect(left.Left + 2, s.Top, left.Left + 14, s.Bottom), 8, blue);
                 if (d != null)
                 {
-                    string info = DownloadWatch.Size(d.Size) + (d.Speed > 0 ? " · " + DownloadWatch.Size(d.Speed) + "/с" : "");
+                    string info = DownloadWatch.Size(d.Size) + (d.Speed > 0 ? " · " + DownloadWatch.Size(d.Speed) + L.T("/с") : "");
                     var ir = new SKRect(rightEdge - 100, s.Top, rightEdge, s.Bottom);
                     Gfx.Text(c, info, ir, 11.5f, blue, true, Align.Right);
                     Gfx.Text(c, d.Name, new SKRect(left.Left + 22, s.Top, ir.Left - 6, s.Bottom), 12, tok.Text);

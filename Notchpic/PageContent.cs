@@ -392,7 +392,7 @@ public sealed partial class MainWindow
     void PageWidgets()
     {
         Header("Виджеты");
-        Note($"Щёлкните «+», чтобы добавить виджет на островок, «✓» — убрать. Помещается {(S.WidgetTodo ? 4 : 6)} карточек{(S.WidgetTodo ? " и «Дела» справа" : "")}; порядок — как добавляли.");
+        Note(L.T("Щёлкните «+», чтобы добавить виджет на островок, «✓» — убрать.") + " " + string.Format(L.T("Помещается {0} карточек"), S.WidgetTodo ? 4 : 6) + (S.WidgetTodo ? L.T(" и «Дела» справа") : "") + "; " + L.T("порядок — как добавляли."));
         Block(((WidgetDefs.Length + 1) / 2) * 150 + 8, "виджеты погода часы таймер календарь сеть отсчёт цитата", DrawWidgetGallery);
         RowToggle("todo", "Дела и напоминания", "Высокая карточка справа со списком дел", S.WidgetTodo, v => S.WidgetTodo = v);
         Group("Погода");

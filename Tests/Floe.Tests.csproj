@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Автотесты Floe: запускаются в GitHub Actions на каждый push (dotnet run --project Tests). Без внешних пакетов. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);NOTCHPIC</DefineConstants>
+    <NoWarn>$(NoWarn);CA1416;CS4014;CS1998;CS0649;CS0169;CS0414;CS8981;CS0618;CS0067</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="..\Core\Settings.cs" Link="Shared\Settings.cs" />
+    <Compile Include="..\Core\Native.cs" Link="Shared\Native.cs" />
+    <Compile Include="..\Core\Win32.cs" Link="Shared\Win32.cs" />
+    <Compile Include="..\Core\I18n.cs" Link="Shared\I18n.cs" />
+    <Compile Include="..\Core\ReminderParser.cs" Link="Shared\ReminderParser.cs" />
+    <Compile Include="..\Core\TextClean.cs" Link="Shared\TextClean.cs" />
+  </ItemGroup>
+</Project>

@@ -117,16 +117,16 @@ public sealed class WeatherDetails
                     if (wetNow && p <= 0.05 && stop == null) stop = t;
                     if (!wetNow && p > 0.05 && startAt == null) { startAt = t; snow = sn; }
                 }
-                string what = snow ? "Снег" : "Дождь";
-                if (wetNow && stop != null) Nowcast = $"{what} закончится к {stop:HH:mm}";
-                else if (wetNow) Nowcast = $"{what} — ещё несколько часов";
-                else if (startAt != null) Nowcast = $"{what} начнётся около {startAt:HH:mm}";
-                else Nowcast = "Ближайшие часы без осадков";
+                string what = L.T(snow ? "Снег" : "Дождь");
+                if (wetNow && stop != null) Nowcast = string.Format(L.T("{0} закончится к {1}"), what, stop.Value.ToString("HH:mm"));
+                else if (wetNow) Nowcast = string.Format(L.T("{0} — ещё несколько часов"), what);
+                else if (startAt != null) Nowcast = string.Format(L.T("{0} начнётся около {1}"), what, startAt.Value.ToString("HH:mm"));
+                else Nowcast = L.T("Ближайшие часы без осадков");
             }
             if (Hours.Count > 0)
             {
                 double nightMin = Hours.Where(x => x.T.Hour is >= 22 or <= 5).Select(x => x.Temp).DefaultIfEmpty(Temp).Min();
-                Nowcast += $", ночью {Math.Round(nightMin):0}°";
+                Nowcast += string.Format(L.T(", ночью {0}°"), Math.Round(nightMin).ToString("0"));
             }
             Ok = true; Error = ""; Updated = DateTime.Now;
         }
