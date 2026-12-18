@@ -11,7 +11,10 @@ namespace MyNotch.Island;
 /// язык ввода, сеть/звук/батарея, часы и «показать рабочий стол».</summary>
 public sealed class DockWindow : LayeredWindow, IFrame
 {
-    const float DockH = 52, Gap = 8, WinH = 270, Cell = 44, IconSize = 28;
+    const float DockH = 52, WinH = 270, Cell = 44, IconSize = 28;
+    static float Gap => Store.S.DockGap;                       // отступ от низа — из настроек
+    static float SizeK => Store.S.DockSizePct / 100f;          // общий размер панели
+    float DockLeft(float ww, float dw) => Store.S.DockAlign == 1 ? 12 : ww / 2 - dw / 2;
 
     sealed class App
     {
@@ -122,7 +125,7 @@ public sealed class DockWindow : LayeredWindow, IFrame
 
     void RegisterAppBar()
     {
-        if (abRegistered || Store.S.DockAutoHide || Store.S.DockHideMaximized) return;
+        if (abRegistered || Store.S.DockAutoHide || Store.S.DockHideMaximized || Store.S.DockSmartHide) return;
         abMsg = Native.RegisterWindowMessage("FloeDock4AppBar");
         var d = Abd();
         d.uCallbackMessage = abMsg;
@@ -134,7 +137,7 @@ public sealed class DockWindow : LayeredWindow, IFrame
     void SetAppBarPos()
     {
         mon = Monitors.Pick(Store.S.Monitor == -2 ? -1 : Store.S.Monitor);
-        float sc = Monitors.DpiOf(mon.Handle) / 96f;
+        float sc = Monitors.DpiOf(mon.Handle) / 96f * SizeK;
         int reserve = (int)Math.Ceiling((DockH + Gap + 4) * sc);
         var d = Abd();
         d.uEdge = 3;
@@ -166,7 +169,7 @@ public sealed class DockWindow : LayeredWindow, IFrame
     void Place()
     {
         mon = Monitors.Pick(Store.S.Monitor == -2 ? -1 : Store.S.Monitor);
-        Scale = Monitors.DpiOf(mon.Handle) / 96f;
+        Scale = Monitors.DpiOf(mon.Handle) / 96f * SizeK;
         int h = (int)Math.Ceiling(WinH * Scale);
         int w = mon.Bounds.Right - mon.Bounds.Left;
         SetBounds(mon.Bounds.Left, mon.Bounds.Bottom - h, w, h);
@@ -285,7 +288,7 @@ public sealed class DockWindow : LayeredWindow, IFrame
     RECT TrayRect()
     {
         var m = Monitors.Pick(Store.S.Monitor == -2 ? -1 : Store.S.Monitor);
-        float sc = Monitors.DpiOf(m.Handle) / 96f;
+        float sc = Monitors.DpiOf(m.Handle) / 96f * SizeK;
         int h = (int)Math.Ceiling((DockH + Gap + 4) * sc);
         return new RECT { Left = m.Bounds.Left, Right = m.Bounds.Right, Bottom = m.Bounds.Bottom, Top = m.Bounds.Bottom - h };
     }
@@ -438,6 +441,20 @@ public sealed class DockWindow : LayeredWindow, IFrame
     // ===================== Уступать место развёрнутым окнам =====================
     long lastMaxCheck;
     bool fgMaximized;
+
+    bool fgOverlaps;
+
+    /// <summary>Активное окно заходит на место панели (например, поле ввода Telegram внизу) — панель уступает.</summary>
+    bool ForegroundOverlaps()
+    {
+        IntPtr f = Native.GetForegroundWindow();
+        if (f == IntPtr.Zero || f == Hwnd || Native.IsIconic(f) || !Native.GetWindowRect(f, out RECT r)) return false;
+        if (Native.MonitorFromWindow(f, 2) != Native.MonitorFromWindow(Hwnd, 2)) return false;
+        float ww = W / Scale, dw = width.X, dl = DockLeft(ww, dw);
+        // место панели на экране, в пикселях
+        int top = Y + (int)((WinH - Gap - DockH) * Scale), left = X + (int)(dl * Scale), right = X + (int)((dl + dw) * Scale);
+        return r.Bottom > top + 2 && r.Left < right && r.Right > left;
+    }
 
     bool ForegroundMaximized()
     {
@@ -647,7 +664,7 @@ public sealed class DockWindow : LayeredWindow, IFrame
         if (now - lastTop > 3000) { lastTop = now; Topmost(); Taskbar.HideWindows(); if (backing != null) { backingKey = null; dirty = true; } }
         if (now - lastNet > 4000) { lastNet = now; UpdateNet(); }
         if (now - lastLang > 400) { lastLang = now; UpdateLang(); }
-        string clk = DateTime.Now.ToString("HH:mm");
+        string clk = DateTime.Now.ToString(Store.S.DockClockSeconds ? "HH:mm:ss" : "HH:mm");
         if (clk != lastClock) { lastClock = clk; dirty = true; }
 
         // активное окно перестало мигать
@@ -672,11 +689,17 @@ public sealed class DockWindow : LayeredWindow, IFrame
         }
 
         // автоскрытие: панель уезжает вниз и выезжает, когда курсор у нижнего края
-        if (Store.S.DockHideMaximized && now - lastMaxCheck > 300) { lastMaxCheck = now; fgMaximized = ForegroundMaximized(); }
-        if (Store.S.DockAutoHide || (Store.S.DockHideMaximized && fgMaximized))
+        if ((Store.S.DockHideMaximized || Store.S.DockSmartHide) && now - lastMaxCheck > 300)
+        {
+            lastMaxCheck = now;
+            fgMaximized = Store.S.DockHideMaximized && ForegroundMaximized();
+            fgOverlaps = Store.S.DockSmartHide && ForegroundOverlaps();
+        }
+        if (Store.S.DockAutoHide || (Store.S.DockHideMaximized && fgMaximized) || (Store.S.DockSmartHide && fgOverlaps))
         {
             bool atEdge = haveCursor && cy > WinH - 6 && cx >= 0 && cx <= W / Scale;
-            bool overDock = haveCursor && cy > WinH - DockH - Gap - 10 && Math.Abs(cx - W / Scale / 2) < width.X / 2 + 20;
+            float dl = DockLeft(W / Scale, width.X);
+            bool overDock = haveCursor && cy > WinH - DockH - Gap - 10 && cx > dl - 20 && cx < dl + width.X + 20;
             slide.Target = atEdge || overDock || ui.HoverId != null || previewKey != null || trayOpen ? 0 : DockH + Gap + 6;
         }
         else slide.Target = 0;
@@ -692,13 +715,13 @@ public sealed class DockWindow : LayeredWindow, IFrame
         if (need) { dirty = false; Render(dt); PlaceHosts(); }
         if (moving || ui.Busy) return 2;
         if (flash || tip || previewKey != null || pendingKey != null || trayOpen) return 1;
-        if ((Store.S.DockAutoHide || Store.S.DockHideMaximized) && haveCursor && cy > WinH - 40) return 1;
+        if ((Store.S.DockAutoHide || Store.S.DockHideMaximized || Store.S.DockSmartHide) && haveCursor && cy > WinH - 40) return 1;
         return 0;
     }
 
     // ===================== Разметка =====================
 
-    float LeftWidth() => 10 + Cell + (Store.S.DockSearch ? Cell : 0) + (Store.S.DockTaskView ? Cell : 0) + 6 + 7;
+    float LeftWidth() => 10 + (Store.S.DockStart ? Cell : 0) + (Store.S.DockSearch ? Cell : 0) + (Store.S.DockTaskView ? Cell : 0) + 6 + 7;
     float AppsWidth() => apps.Count * Cell + (apps.Count > 0 ? 6 + 7 : 0);
     float TrayWidth()
     {
@@ -723,15 +746,18 @@ public sealed class DockWindow : LayeredWindow, IFrame
         ui.BeginFrame(dt);
         float ww = W / Scale;
         float dw = width.X;
-        var dock = new SKRect(ww / 2 - dw / 2, WinH - Gap - DockH + slide.X, ww / 2 + dw / 2, WinH - Gap + slide.X);
+        float dl0 = DockLeft(ww, dw);
+        var dock = new SKRect(dl0, WinH - Gap - DockH + slide.X, dl0 + dw, WinH - Gap + slide.X);
+        float rad = Store.S.DockShape switch { 1 => DockH / 2, 2 => 8, _ => 18 };
         using (var path = new SKPath())
         {
-            path.AddRoundRect(new SKRoundRect(dock, 18, 18));
+            path.AddRoundRect(new SKRoundRect(dock, rad, rad));
             UpdateBacking(t, path, dock);
             if (t.Glass) { c.Save(); c.ClipPath(path, SKClipOperation.Difference, true); }
             Gfx.Shadow(c, path, t.Shadow, 12, 4);
             if (t.Glass) c.Restore();
-            Gfx.Path(c, path, t.Glass ? t.Bg : t.Bg.WithAlpha((byte)Math.Max(235, (int)t.Bg.Alpha)));
+            var bg = t.Glass ? t.Bg : t.Bg.WithAlpha((byte)Math.Max(235, (int)t.Bg.Alpha));
+            Gfx.Path(c, path, bg.WithAlpha((byte)(bg.Alpha * Store.S.DockOpacity / 100)));
             if (t.Glass) GlassBlur.DrawLiquid(c, path, dock, 1);
             else
             {
@@ -747,13 +773,16 @@ public sealed class DockWindow : LayeredWindow, IFrame
 
         // --- Пуск, поиск, представление задач ---
         var sr = new SKRect(x, cy - Cell / 2 + 2, x + Cell, cy + Cell / 2 - 2);
-        ui.Button(c, "start", sr, 12, SKColors.Transparent, hoverBg, r =>
+        if (Store.S.DockStart)
         {
-            float q = 8, g = 2, gx = r.MidX - q - g / 2, gy = r.MidY - q - g / 2;
-            var col = new SKColor(96, 205, 255);
-            for (int i = 0; i < 4; i++) Gfx.Fill(c, new SKRect(gx + (i % 2) * (q + g), gy + (i / 2) * (q + g), gx + (i % 2) * (q + g) + q, gy + (i / 2) * (q + g) + q), 2, col);
-        }, () => Key(0x5B), StartMenu);
-        x += Cell;
+            ui.Button(c, "start", sr, 12, SKColors.Transparent, hoverBg, r =>
+            {
+                float q = 8, g = 2, gx = r.MidX - q - g / 2, gy = r.MidY - q - g / 2;
+                var col = new SKColor(96, 205, 255);
+                for (int i = 0; i < 4; i++) Gfx.Fill(c, new SKRect(gx + (i % 2) * (q + g), gy + (i / 2) * (q + g), gx + (i % 2) * (q + g) + q, gy + (i / 2) * (q + g) + q), 2, col);
+            }, () => Key(0x5B), StartMenu);
+            x += Cell;
+        }
         if (Store.S.DockSearch)
         {
             ui.Button(c, "search", new SKRect(x, sr.Top, x + Cell, sr.Bottom), 12, SKColors.Transparent, hoverBg,
@@ -890,8 +919,13 @@ public sealed class DockWindow : LayeredWindow, IFrame
         var now = DateTime.Now;
         ui.Button(c, "clock", clr, 12, SKColors.Transparent, hoverBg, r =>
         {
-            Gfx.Text(c, now.ToString("HH:mm"), new SKRect(r.Left, r.Top + 2, r.Right, r.MidY + 2), 13, t.Text, true, Align.Center);
-            Gfx.Text(c, now.ToString("dd.MM.yyyy"), new SKRect(r.Left, r.MidY, r.Right, r.Bottom - 2), 11, t.Dim, false, Align.Center);
+            string tm = now.ToString(Store.S.DockClockSeconds ? "HH:mm:ss" : "HH:mm");
+            if (Store.S.DockClockDate)
+            {
+                Gfx.Text(c, tm, new SKRect(r.Left, r.Top + 2, r.Right, r.MidY + 2), 13, t.Text, true, Align.Center);
+                Gfx.Text(c, now.ToString("d", L.Culture), new SKRect(r.Left, r.MidY, r.Right, r.Bottom - 2), 11, t.Dim, false, Align.Center);
+            }
+            else Gfx.Text(c, tm, r, 15, t.Text, true, Align.Center);
         }, ClockClick);
         x += 84 + 4;
 

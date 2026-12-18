@@ -342,6 +342,16 @@ public class AppSettings
     public bool DockLang { get; set; } = true;
     public bool DockPreviews { get; set; } = true;
     public bool DockTrayIcons { get; set; } = true;
+    // вид панели — под себя
+    public int DockSizePct { get; set; } = 100;       // размер 80–130 %
+    public int DockAlign { get; set; } = 0;           // 0 — по центру, 1 — слева
+    public int DockGap { get; set; } = 8;             // отступ от низа экрана, 0–24
+    public int DockShape { get; set; } = 0;           // 0 — скруглённая, 1 — капсула, 2 — почти прямая
+    public int DockOpacity { get; set; } = 100;       // непрозрачность фона, 50–100 %
+    public bool DockSmartHide { get; set; } = false;  // уезжать, когда окно заходит на панель
+    public bool DockStart { get; set; } = true;       // кнопка «Пуск»
+    public bool DockClockDate { get; set; } = true;   // дата под часами
+    public bool DockClockSeconds { get; set; } = false;
 
     // ----- Горячие клавиши -----
     public HotKey KeyToggle { get; set; } = new(Native.MOD_CONTROL | Native.MOD_ALT, 0x4E);
@@ -364,7 +374,7 @@ public class AppSettings
         KeyToggle ??= new(); KeyClipboard ??= new(); KeyMic ??= new(); KeyHide ??= new(); KeyShelf ??= new();
         RestW = Math.Clamp(RestW, 110, 320); RestH = Math.Clamp(RestH, 24, 44);
         TopOffset = Math.Clamp(TopOffset, 2, 20); GlassOpacity = Math.Clamp(GlassOpacity, 0.2, 1);
-        HoverDelay = Math.Clamp(HoverDelay, 0, 500); AutoHideUp = Math.Clamp(AutoHideUp, 0, 3); ExpandedHeight = Math.Clamp(ExpandedHeight, 250, 400); FontScalePct = Math.Clamp(FontScalePct, 80, 120); DockTrayInline = Math.Clamp(DockTrayInline, 0, 10); ExpandedWidthPct = Math.Clamp(ExpandedWidthPct, 80, 110); CollapsedText = Math.Clamp(CollapsedText, 0, 2); RevealDelay = Math.Clamp(RevealDelay, 0, 1000); Speed = Math.Clamp(Speed, 0, 2);
+        HoverDelay = Math.Clamp(HoverDelay, 0, 500); AutoHideUp = Math.Clamp(AutoHideUp, 0, 3); ExpandedHeight = Math.Clamp(ExpandedHeight, 250, 400); FontScalePct = Math.Clamp(FontScalePct, 80, 120); DockTrayInline = Math.Clamp(DockTrayInline, 0, 10); DockSizePct = Math.Clamp(DockSizePct, 80, 130); DockAlign = Math.Clamp(DockAlign, 0, 1); DockGap = Math.Clamp(DockGap, 0, 24); DockShape = Math.Clamp(DockShape, 0, 2); DockOpacity = Math.Clamp(DockOpacity, 50, 100); ExpandedWidthPct = Math.Clamp(ExpandedWidthPct, 80, 110); CollapsedText = Math.Clamp(CollapsedText, 0, 2); RevealDelay = Math.Clamp(RevealDelay, 0, 1000); Speed = Math.Clamp(Speed, 0, 2);
         IdleWidthPercent = Math.Clamp(IdleWidthPercent, 0, 100); BrowserCalls = Math.Clamp(BrowserCalls, 0, 2); BlurStrength = Math.Clamp(BlurStrength, 4, 60);
         ClipMax = Math.Clamp(ClipMax, 10, 200); FocusMinutes = Math.Clamp(FocusMinutes, 1, 180);
     }

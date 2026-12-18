@@ -360,6 +360,17 @@ public sealed partial class MainWindow
         RowToggle("mag", "Увеличение иконок при наведении", "Как в macOS", S.DockMagnify, v => S.DockMagnify = v);
         RowToggle("dmax", "Уступать место развёрнутым окнам", "Развёрнутое окно занимает весь экран, панель уезжает вниз; подведите курсор к нижнему краю, чтобы вернуть её", S.DockHideMaximized, v => S.DockHideMaximized = v);
         RowToggle("dhide", "Автоскрытие", "Панель уезжает вниз и выезжает, когда курсор у нижнего края", S.DockAutoHide, v => S.DockAutoHide = v);
+        RowToggle("dsmart", "Уступать место окнам", "Если окно заходит на панель — например, поле ввода в Telegram, — панель уезжает вниз и не закрывает его", S.DockSmartHide, v => S.DockSmartHide = v);
+        Group("Вид");
+        RowSlider("dsize", "Размер", "Иконки, часы и сама панель", S.DockSizePct, 80, 130, 5, v => Math.Round(v) + " %", v => S.DockSizePct = (int)Math.Round(v));
+        RowSeg("dalign", "Положение", null, new[] { "По центру", "Слева" }, S.DockAlign, i => S.DockAlign = i, 240);
+        RowSeg("dshape", "Форма", null, new[] { "Скруглённая", "Капсула", "Прямая" }, S.DockShape, i => S.DockShape = i, 330);
+        RowSlider("dgap", "Отступ от низа экрана", "0 — панель прилегает к краю", S.DockGap, 0, 24, 1, v => Math.Round(v) + " px", v => S.DockGap = (int)Math.Round(v));
+        RowSlider("dopac", "Непрозрачность фона", "Меньше — сквозь панель видно обои", S.DockOpacity, 50, 100, 5, v => Math.Round(v) + " %", v => S.DockOpacity = (int)Math.Round(v));
+        Group("Кнопки и часы");
+        RowToggle("dstart", "Кнопка «Пуск»", "Меню «Пуск» открывается и клавишей Win", S.DockStart, v => S.DockStart = v);
+        RowToggle("ddate", "Дата под часами", null, S.DockClockDate, v => S.DockClockDate = v);
+        RowToggle("dsec", "Секунды", null, S.DockClockSeconds, v => S.DockClockSeconds = v);
         Group("Как в Windows");
         RowToggle("prev", "Живые превью окон", "Наведите на программу — над ней появятся миниатюры всех её окон", S.DockPreviews, v => S.DockPreviews = v);
         RowToggle("dsearch", "Кнопка поиска", "Win+S", S.DockSearch, v => S.DockSearch = v);
